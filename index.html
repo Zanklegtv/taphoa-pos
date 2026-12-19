@@ -1,0 +1,3042 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tạp Hóa POS - Quản Lý Bán Hàng & Quét Mã Vạch</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@undecaf/zbar-wasm@0.9.15/dist/index.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@undecaf/barcode-detector-polyfill@0.9.24/dist/index.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@ericblade/quagga2@1.8.4/dist/quagga.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    #camVideo {
+      border-radius: 0.75rem;
+      object-fit: cover;
+      width: 100%;
+      height: 240px;
+      transition: transform 0.15s ease;
+    }
+    .tap-btn {
+      transition: transform 0.08s ease, box-shadow 0.12s ease;
+    }
+    .tap-btn:active {
+      transform: scale(0.97);
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- AUTH SCREEN (ĐĂNG NHẬP / ĐĂNG KÝ ĐA CỬA HÀNG) -->
+  <div id="authScreen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-emerald-50 via-slate-50 to-sky-50">
+    <div class="bg-white rounded-3xl shadow-xl border border-slate-200 max-w-md w-full overflow-hidden">
+      <!-- Auth Brand Header -->
+      <div class="bg-slate-900 text-white px-6 py-6 text-center">
+        <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-lg mb-3">
+          <i data-lucide="store" class="w-8 h-8"></i>
+        </div>
+        <h1 class="text-2xl font-extrabold tracking-tight">Tạp Hóa POS</h1>
+        <p class="text-xs text-slate-300 mt-1">Quản lý bán hàng riêng biệt cho từng cửa hàng</p>
+        <div id="authModeBadge" class="inline-flex items-center gap-1.5 mt-3 px-3 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-amber-300 border border-slate-700">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span>Chế độ nội bộ (chưa gắn Supabase Cloud)</span>
+        </div>
+      </div>
+
+      <div class="p-6">
+        <!-- Auth Tabs -->
+        <div class="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl mb-5">
+          <button id="authTabLogin" type="button" class="py-2 rounded-lg text-sm font-bold bg-white text-emerald-700 shadow-xs transition">
+            Đăng nhập
+          </button>
+          <button id="authTabSignup" type="button" class="py-2 rounded-lg text-sm font-semibold text-slate-600 hover:text-slate-900 transition">
+            Đăng ký tiệm mới
+          </button>
+        </div>
+
+        <!-- Login Form -->
+        <form id="loginForm" class="flex flex-col gap-3.5">
+          <div>
+            <label for="loginEmail" class="block text-xs font-bold text-slate-600 uppercase mb-1">Email hoặc tên đăng nhập</label>
+            <input id="loginEmail" type="text" required autocomplete="username" placeholder="VD: me.taphoa@gmail.com"
+              class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 text-sm font-semibold focus:border-emerald-500 focus:outline-none" />
+          </div>
+          <div>
+            <label for="loginPassword" class="block text-xs font-bold text-slate-600 uppercase mb-1">Mật khẩu</label>
+            <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="Nhập mật khẩu..."
+              class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 text-sm font-semibold focus:border-emerald-500 focus:outline-none" />
+          </div>
+          <p id="loginError" class="hidden text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></p>
+          <button id="loginSubmitBtn" type="submit" class="tap-btn w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-sm mt-1">
+            Vào cửa hàng
+          </button>
+          <p class="text-[11px] text-center text-slate-500 mt-1">
+            Dùng thử nhanh? Bấm tab <strong>Đăng ký tiệm mới</strong> để tạo tài khoản riêng của bạn.
+          </p>
+        </form>
+
+        <!-- Signup Form -->
+        <form id="signupForm" class="hidden flex-col gap-3.5">
+          <div>
+            <label for="signupShopName" class="block text-xs font-bold text-slate-600 uppercase mb-1">Tên cửa hàng / Tạp hóa</label>
+            <input id="signupShopName" type="text" required placeholder="VD: Tạp Hóa Cô Lan"
+              class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 text-sm font-semibold focus:border-emerald-500 focus:outline-none" />
+          </div>
+          <div>
+            <label for="signupEmail" class="block text-xs font-bold text-slate-600 uppercase mb-1">Email đăng ký</label>
+            <input id="signupEmail" type="email" required autocomplete="email" placeholder="VD: taphoa@gmail.com"
+              class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 text-sm font-semibold focus:border-emerald-500 focus:outline-none" />
+          </div>
+          <div>
+            <label for="signupPassword" class="block text-xs font-bold text-slate-600 uppercase mb-1">Mật khẩu (tối thiểu 6 ký tự)</label>
+            <input id="signupPassword" type="password" required minlength="6" autocomplete="new-password" placeholder="Tạo mật khẩu..."
+              class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 text-sm font-semibold focus:border-emerald-500 focus:outline-none" />
+          </div>
+          <p id="signupError" class="hidden text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"></p>
+          <button id="signupSubmitBtn" type="submit" class="tap-btn w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-sm mt-1">
+            Tạo tài khoản cửa hàng
+          </button>
+        </form>
+
+        <!-- Collapsible Supabase Cloud Config -->
+        <div class="mt-5 pt-4 border-t border-slate-100">
+          <button id="toggleCloudConfigBtn" type="button" class="w-full flex items-center justify-between text-xs font-bold text-slate-600 hover:text-slate-900">
+            <span class="flex items-center gap-1.5">
+              <i data-lucide="cloud" class="w-4 h-4 text-sky-600"></i>
+              <span>Kết nối Supabase Cloud (đồng bộ nhiều máy)</span>
+            </span>
+            <i data-lucide="chevron-down" class="w-4 h-4"></i>
+          </button>
+          <div id="cloudConfigPanel" class="hidden mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-2.5">
+            <p class="text-[11px] text-slate-600 leading-relaxed">
+              Dán <strong>Project URL</strong> và <strong>Anon Key</strong> từ tài khoản Supabase miễn phí để mỗi cửa hàng đăng nhập trên điện thoại hay laptop đều thấy chung kho hàng.
+            </p>
+            <input id="cfgSupaUrl" type="url" placeholder="https://xxxxx.supabase.co"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono focus:border-sky-500 focus:outline-none" />
+            <input id="cfgSupaKey" type="text" placeholder="eyJhbGciOiJIUzI1NiIs..."
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-mono focus:border-sky-500 focus:outline-none" />
+            <div class="flex gap-2">
+              <button id="saveCloudCfgBtn" type="button" class="flex-1 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs">
+                Lưu & Kết nối
+              </button>
+              <button id="clearCloudCfgBtn" type="button" class="px-3 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs">
+                Dùng nội bộ
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <p class="text-[11px] text-slate-400 text-center mt-4 leading-relaxed">
+          Công cụ hỗ trợ tính tiền & ghi sổ nội bộ tại quầy (không thay thế hóa đơn điện tử thuế).
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN POS APP (Chỉ hiện sau khi đăng nhập) -->
+  <div id="appShell" class="hidden min-h-screen flex-col">
+
+    <!-- Top Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+      <div class="max-w-7xl mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-sm shrink-0">
+            <i data-lucide="scan-barcode" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 id="shopTitleDisplay" class="text-lg sm:text-xl font-extrabold text-slate-900 leading-tight">Tạp Hóa Nhà Mình</h1>
+              <span id="syncModeChip" class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">Nội bộ</span>
+            </div>
+            <p class="text-xs text-slate-500 font-medium">
+              <span id="headerAccountLabel" class="font-semibold text-slate-600"></span> •
+              Hôm nay: <span id="headerOrderCount" class="font-bold text-slate-700">0</span> đơn •
+              <span id="headerRevenue" class="font-bold text-emerald-700">0đ</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <nav class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+          <button id="navPos" type="button" class="nav-tab px-3 sm:px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1.5 bg-white text-emerald-700 shadow-sm">
+            <i data-lucide="shopping-cart" class="w-4 h-4"></i>
+            <span>Bán hàng</span>
+          </button>
+          <button id="navCatalog" type="button" class="nav-tab px-3 sm:px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-1.5 text-slate-600 hover:text-slate-900">
+            <i data-lucide="package" class="w-4 h-4"></i>
+            <span>Kho hàng</span>
+          </button>
+          <button id="navDebts" type="button" class="nav-tab px-3 sm:px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-1.5 text-slate-600 hover:text-slate-900">
+            <i data-lucide="book-open" class="w-4 h-4"></i>
+            <span>Sổ nợ</span>
+            <span id="navDebtsBadge" class="hidden px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700">0</span>
+          </button>
+          <button id="navHistory" type="button" class="nav-tab px-3 sm:px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-1.5 text-slate-600 hover:text-slate-900">
+            <i data-lucide="receipt" class="w-4 h-4"></i>
+            <span>Chốt sổ</span>
+          </button>
+          <button id="openSettingsBtn" type="button" class="px-3 py-2 rounded-lg text-sm font-semibold flex items-center gap-1.5 text-slate-600 hover:bg-white hover:text-slate-900 transition" title="Cài đặt cửa hàng & VietQR">
+            <i data-lucide="settings" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">Cài đặt</span>
+          </button>
+          <button id="logoutBtn" type="button" class="px-2.5 py-2 rounded-lg text-sm font-semibold flex items-center gap-1 text-rose-600 hover:bg-rose-50 transition" title="Đăng xuất / Đổi cửa hàng">
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+            <span class="hidden md:inline">Đăng xuất</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-4">
+
+      <!-- VIEW 1: POS (BÁN HÀNG) -->
+      <section id="viewPos" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- Left Column: Scanner + Quick Search + Non-Barcode Buttons -->
+        <div class="lg:col-span-7 flex flex-col gap-4">
+
+          <!-- Scanner Card -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2">
+                <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700">
+                  <i data-lucide="scan-barcode" class="w-4 h-4"></i>
+                </span>
+                <h2 class="text-base font-bold text-slate-800">Quét mã vạch (Súng USB / Webcam / ĐT)</h2>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <select id="cameraSelect" class="hidden max-w-[160px] px-2 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-white text-slate-700 focus:border-emerald-500 focus:outline-none"></select>
+                <button id="toggleMirrorBtn" type="button" class="tap-btn px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 flex items-center gap-1">
+                  <i data-lucide="flip-horizontal-2" class="w-3.5 h-3.5 text-slate-600"></i>
+                  <span id="mirrorLabel">Lật cam: Bật</span>
+                </button>
+                <button id="toggleSoundBtn" type="button" class="tap-btn px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 flex items-center gap-1">
+                  <i id="soundIcon" data-lucide="volume-2" class="w-3.5 h-3.5 text-emerald-600"></i>
+                  <span id="soundLabel">Tiếng Tít: Bật</span>
+                </button>
+                <button id="openPhonePairBtn" type="button" class="tap-btn px-2.5 py-1.5 rounded-lg text-xs font-bold border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 flex items-center gap-1">
+                  <i data-lucide="smartphone" class="w-3.5 h-3.5 text-sky-600"></i>
+                  <span id="phonePairBtnLabel">Quét bằng ĐT</span>
+                </button>
+                <button id="toggleCameraBtn" type="button" class="tap-btn px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm flex items-center gap-1.5">
+                  <i data-lucide="video" class="w-4 h-4"></i>
+                  <span id="cameraBtnText">Bật Camera</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Camera Viewport -->
+            <div id="cameraWrapper" class="relative bg-slate-900 rounded-xl overflow-hidden mb-2 min-h-[160px] flex items-center justify-center">
+              <video id="camVideo" class="hidden" autoplay playsinline muted></video>
+              <div id="cameraAimGuide" class="hidden pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div class="w-4/5 max-w-[340px] h-28 border-2 border-emerald-400/90 rounded-xl shadow-[0_0_0_9999px_rgba(15,23,42,0.32)] relative">
+                  <div class="absolute inset-x-3 top-1/2 h-0.5 bg-rose-500/85 animate-pulse"></div>
+                  <span class="absolute -bottom-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-bold text-white bg-slate-900/85 px-2.5 py-0.5 rounded-full">
+                    Đưa vạch vào tia đỏ, cách cam 20–30cm
+                  </span>
+                </div>
+              </div>
+              <div id="cameraPlaceholder" class="text-center px-4 py-5 text-slate-300">
+                <i data-lucide="scan-line" class="w-9 h-9 mx-auto mb-1.5 text-emerald-400 opacity-90"></i>
+                <p class="text-sm font-semibold text-white">Cắm súng quét USB là bắn ngay (không cần bật camera)</p>
+                <p class="text-xs text-slate-400 mt-1">Hoặc bấm "Bật Camera" / "Quét bằng ĐT" để quét không dây</p>
+              </div>
+              <div id="scanFlash" class="pointer-events-none absolute inset-0 bg-emerald-400/35 opacity-0 transition-opacity duration-200"></div>
+            </div>
+
+            <div id="cameraStatusLine" class="hidden mb-3 px-3 py-2 rounded-lg bg-slate-100 text-xs font-medium text-slate-700 flex flex-wrap items-center justify-between gap-2">
+              <span id="cameraStatusText" class="font-semibold">Đang quét...</span>
+              <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1 bg-white border border-slate-200 rounded-lg p-0.5">
+                  <span class="text-[11px] font-bold text-slate-500 px-1">Zoom:</span>
+                  <button type="button" data-zoom="1" class="zoom-btn px-2 py-0.5 rounded text-xs font-bold bg-slate-100 text-slate-700">1x</button>
+                  <button type="button" data-zoom="1.5" class="zoom-btn px-2 py-0.5 rounded text-xs font-bold bg-emerald-600 text-white">1.5x</button>
+                  <button type="button" data-zoom="2" class="zoom-btn px-2 py-0.5 rounded text-xs font-bold bg-slate-100 text-slate-700">2x</button>
+                  <button type="button" data-zoom="2.5" class="zoom-btn px-2 py-0.5 rounded text-xs font-bold bg-slate-100 text-slate-700">2.5x</button>
+                  <button type="button" data-zoom="3" class="zoom-btn px-2 py-0.5 rounded text-xs font-bold bg-slate-100 text-slate-700">3x</button>
+                </div>
+                <label class="cursor-pointer text-emerald-700 hover:underline font-bold">
+                  Test từ ảnh
+                  <input id="scanImageFileInput" type="file" accept="image/*" class="hidden" />
+                </label>
+              </div>
+            </div>
+
+            <!-- Manual Barcode Input + Search -->
+            <form id="barcodeForm" class="flex gap-2">
+              <div class="relative flex-1">
+                <i data-lucide="search" class="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                <input id="barcodeInput" type="text" autocomplete="off"
+                  placeholder="Bắn súng USB, nhập mã vạch hoặc gõ tên hàng rồi bấm Enter..."
+                  class="w-full pl-11 pr-4 py-3 text-base font-medium rounded-xl border-2 border-slate-200 focus:border-emerald-500 focus:outline-none transition" />
+              </div>
+              <button type="submit" class="tap-btn px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-base shrink-0">
+                Thêm
+              </button>
+            </form>
+
+            <!-- Search Suggestions Dropdown -->
+            <div id="searchSuggestions" class="hidden mt-2 bg-white border border-slate-200 rounded-xl shadow-md divide-y divide-slate-100 max-h-52 overflow-y-auto custom-scroll"></div>
+
+            <!-- Quick Demo Test Bar -->
+            <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
+              <span class="text-slate-500 font-semibold">Thử nhanh:</span>
+              <button type="button" data-demo-code="8934563138165" class="demo-scan-btn px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 font-semibold text-slate-700 transition">
+                Mì Hảo Hảo (4.500đ)
+              </button>
+              <button type="button" data-demo-code="8935049500544" class="demo-scan-btn px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 font-semibold text-slate-700 transition">
+                Coca-Cola (10.000đ)
+              </button>
+              <button type="button" data-demo-code="8934988010015" class="demo-scan-btn px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 font-semibold text-slate-700 transition">
+                Dầu ăn (62.000đ)
+              </button>
+              <button type="button" data-demo-code="8936017360123" class="demo-scan-btn px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-semibold transition">
+                Quét thử mã lạ
+              </button>
+            </div>
+          </div>
+
+          <!-- Non-Barcode Quick Tap Items -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-2">
+                <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-50 text-amber-600">
+                  <i data-lucide="zap" class="w-4 h-4"></i>
+                </span>
+                <h2 class="text-base font-bold text-slate-800">Hàng không mã vạch / Đồ đông lạnh (Bấm nhanh)</h2>
+              </div>
+              <button id="openAddQuickItemBtn" type="button" class="tap-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 flex items-center gap-1">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Thêm nút</span>
+              </button>
+            </div>
+            <div id="quickItemsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5"></div>
+          </div>
+        </div>
+
+        <!-- Right Column: Cart, Discount/Rounding & Checkout -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col lg:sticky lg:top-20">
+          <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div class="flex items-center gap-2">
+              <h2 class="text-lg font-extrabold text-slate-900">Giỏ hàng hiện tại</h2>
+              <span id="cartItemCountBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">0 món</span>
+            </div>
+            <button id="clearCartBtn" type="button" class="text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg transition">
+              Xóa giỏ
+            </button>
+          </div>
+
+          <!-- Cart Items List -->
+          <div id="cartList" class="divide-y divide-slate-100 my-2 max-h-[240px] overflow-y-auto custom-scroll min-h-[100px]"></div>
+
+          <!-- Discount / Rounding Section (Khuyến mãi & Bớt tiền lẻ) -->
+          <div class="mt-2 p-3 rounded-xl bg-amber-50/70 border border-amber-200">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-extrabold text-amber-900 flex items-center gap-1.5 uppercase tracking-wide">
+                <i data-lucide="gift" class="w-3.5 h-3.5 text-amber-600"></i>
+                <span>Giảm giá / Làm tròn tiền</span>
+              </span>
+              <button id="clearDiscountBtn" type="button" class="text-[11px] font-bold text-rose-600 hover:underline hidden">
+                Bỏ giảm
+              </button>
+            </div>
+
+            <!-- Generous Quick Buttons -->
+            <div class="grid grid-cols-3 gap-1.5 mb-2">
+              <button id="round10kBtn" type="button" class="tap-btn py-1.5 px-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs">
+                Tròn chục (-lẻ)
+              </button>
+              <button id="round5kBtn" type="button" class="tap-btn py-1.5 px-2 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 font-bold text-xs">
+                Tròn 5k
+              </button>
+              <button type="button" data-disc-val="1000" class="quick-disc-btn tap-btn py-1.5 px-2 rounded-lg bg-white border border-amber-200 hover:border-amber-500 text-slate-800 font-bold text-xs">
+                Bớt 1k
+              </button>
+              <button type="button" data-disc-val="2000" class="quick-disc-btn tap-btn py-1.5 px-2 rounded-lg bg-white border border-amber-200 hover:border-amber-500 text-slate-800 font-bold text-xs">
+                Bớt 2k
+              </button>
+              <button type="button" data-disc-val="5000" class="quick-disc-btn tap-btn py-1.5 px-2 rounded-lg bg-white border border-amber-200 hover:border-amber-500 text-slate-800 font-bold text-xs">
+                Bớt 5k
+              </button>
+              <button type="button" data-disc-val="10000" class="quick-disc-btn tap-btn py-1.5 px-2 rounded-lg bg-white border border-amber-200 hover:border-amber-500 text-slate-800 font-bold text-xs">
+                Bớt 10k
+              </button>
+            </div>
+
+            <!-- Custom Discount Input (VNĐ or %) -->
+            <div class="flex gap-1.5">
+              <input id="customDiscountInput" type="number" min="0" placeholder="Nhập số tiền hoặc % giảm..."
+                class="flex-1 px-3 py-1.5 rounded-lg border border-amber-200 bg-white text-sm font-bold text-slate-900 focus:border-amber-500 focus:outline-none" />
+              <div class="flex rounded-lg overflow-hidden border border-amber-300 bg-white shrink-0">
+                <button id="discTypeVnd" type="button" class="px-2.5 py-1.5 text-xs font-extrabold bg-amber-500 text-white">đ</button>
+                <button id="discTypePct" type="button" class="px-2.5 py-1.5 text-xs font-extrabold text-amber-800 hover:bg-amber-50">%</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Total Summary Box -->
+          <div class="bg-slate-900 text-white rounded-2xl p-3.5 mt-2.5">
+            <div id="subtotalRow" class="hidden flex items-center justify-between text-xs text-slate-300 mb-1">
+              <span>Tạm tính:</span>
+              <span id="cartSubtotalDisplay" class="font-semibold">0đ</span>
+            </div>
+            <div id="discountSummaryRow" class="hidden flex items-center justify-between text-xs text-amber-300 mb-1.5">
+              <span id="discountNoteLabel">Khuyến mãi / Bớt khách quen:</span>
+              <span id="cartDiscountDisplay" class="font-extrabold">-0đ</span>
+            </div>
+            <div class="flex items-baseline justify-between">
+              <span class="text-xs sm:text-sm font-semibold text-slate-300 uppercase tracking-wide">Tổng khách trả</span>
+              <span id="cartTotalDisplay" class="text-3xl sm:text-4xl font-extrabold text-emerald-400 tracking-tight">0đ</span>
+            </div>
+          </div>
+
+          <!-- Change Calculator (Tính tiền thừa) -->
+          <div class="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <label for="customerPaidInput" class="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
+              Khách đưa (VNĐ)
+            </label>
+            <div class="flex gap-2 mb-2">
+              <input id="customerPaidInput" type="text" inputmode="numeric" placeholder="Nhập tiền khách đưa..."
+                class="flex-1 px-3 py-2 rounded-xl border-2 border-slate-200 bg-white text-lg font-bold text-slate-900 focus:border-emerald-500 focus:outline-none" />
+              <button id="exactCashBtn" type="button" class="tap-btn px-3 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs shrink-0">
+                Vừa đủ
+              </button>
+            </div>
+            <div class="grid grid-cols-5 gap-1.5 mb-2.5">
+              <button type="button" data-cash="20000" class="cash-btn tap-btn py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-500 hover:text-emerald-700 font-bold text-xs text-slate-700 shadow-xs">20k</button>
+              <button type="button" data-cash="50000" class="cash-btn tap-btn py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-500 hover:text-emerald-700 font-bold text-xs text-slate-700 shadow-xs">50k</button>
+              <button type="button" data-cash="100000" class="cash-btn tap-btn py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-500 hover:text-emerald-700 font-bold text-xs text-slate-700 shadow-xs">100k</button>
+              <button type="button" data-cash="200000" class="cash-btn tap-btn py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-500 hover:text-emerald-700 font-bold text-xs text-slate-700 shadow-xs">200k</button>
+              <button type="button" data-cash="500000" class="cash-btn tap-btn py-1.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-500 hover:text-emerald-700 font-bold text-xs text-slate-700 shadow-xs">500k</button>
+            </div>
+            <div class="flex items-center justify-between pt-2 border-t border-slate-200">
+              <span class="text-sm font-bold text-slate-700">Tiền thừa trả khách:</span>
+              <span id="changeAmountDisplay" class="text-2xl font-extrabold text-emerald-700">0đ</span>
+            </div>
+          </div>
+
+          <!-- Checkout Action Buttons -->
+          <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 mt-3">
+            <button id="showQrBtn" type="button" class="tap-btn sm:col-span-2 py-3.5 px-2.5 rounded-xl border-2 border-blue-600 text-blue-700 hover:bg-blue-50 font-bold text-sm flex items-center justify-center gap-1.5">
+              <i data-lucide="qr-code" class="w-4 h-4"></i>
+              <span>VietQR</span>
+            </button>
+            <button id="recordDebtBtn" type="button" class="tap-btn sm:col-span-2 py-3.5 px-2.5 rounded-xl border-2 border-amber-500 text-amber-800 hover:bg-amber-50 font-bold text-sm flex items-center justify-center gap-1.5">
+              <i data-lucide="book-open" class="w-4 h-4"></i>
+              <span>Ghi nợ</span>
+            </button>
+            <button id="checkoutBtn" type="button" class="tap-btn col-span-2 sm:col-span-2 py-3.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-md flex items-center justify-center gap-1.5">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+              <span>THANH TOÁN</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: CATALOG (KHO HÀNG) -->
+      <section id="viewCatalog" class="hidden flex-col gap-4">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-lg font-extrabold text-slate-900">Kho hàng của cửa hàng này</h2>
+              <p class="text-xs text-slate-500">Mỗi tài khoản có một kho hàng tách biệt hoàn toàn.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="addProductManualBtn" type="button" class="tap-btn px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm flex items-center gap-1.5">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Thêm sản phẩm</span>
+              </button>
+              <button id="exportDataBtn" type="button" class="tap-btn px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm flex items-center gap-1.5">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>Sao lưu (JSON)</span>
+              </button>
+              <label class="tap-btn cursor-pointer px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-sm flex items-center gap-1.5">
+                <i data-lucide="upload" class="w-4 h-4"></i>
+                <span>Khôi phục</span>
+                <input id="importDataInput" type="file" accept=".json" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <input id="catalogSearchInput" type="text" placeholder="Tìm theo tên sản phẩm hoặc mã vạch..."
+              class="w-full sm:max-w-md px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-emerald-500 focus:outline-none" />
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs uppercase text-slate-500 bg-slate-50">
+                  <th class="py-2.5 px-3 font-bold">Mã vạch / Loại</th>
+                  <th class="py-2.5 px-3 font-bold">Tên sản phẩm</th>
+                  <th class="py-2.5 px-3 font-bold text-right">Giá bán</th>
+                  <th class="py-2.5 px-3 font-bold text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="catalogTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2.5: SỔ NỢ KHÁCH QUEN -->
+      <section id="viewDebts" class="hidden flex-col gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-rose-50 rounded-2xl border border-rose-200 p-4 shadow-sm">
+            <p class="text-xs font-bold text-rose-800 uppercase">Tổng tiền đang cho nợ</p>
+            <p id="statTotalDebt" class="text-3xl font-extrabold text-rose-600 mt-1">0đ</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <p class="text-xs font-bold text-slate-500 uppercase">Số khách đang còn nợ</p>
+            <p id="statDebtCustomers" class="text-3xl font-extrabold text-slate-900 mt-1">0</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between gap-2">
+            <p class="text-xs font-bold text-slate-500 uppercase">Thêm nhanh khoản nợ</p>
+            <button id="openManualDebtBtn" type="button" class="tap-btn w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm flex items-center justify-center gap-1.5">
+              <i data-lucide="user-plus" class="w-4 h-4"></i>
+              <span>+ Ghi nợ mới</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 class="text-lg font-extrabold text-slate-900">Danh sách khách hàng ghi nợ</h2>
+              <p class="text-xs text-slate-500">Bấm vào từng khách để xem lịch sử lấy hàng và thu nợ (trả hết hoặc trả một phần).</p>
+            </div>
+            <label class="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer bg-slate-100 px-3 py-1.5 rounded-lg">
+              <input id="debtOnlyActiveToggle" type="checkbox" checked class="w-3.5 h-3.5 accent-amber-600 rounded" />
+              <span>Chỉ hiện khách còn nợ</span>
+            </label>
+          </div>
+
+          <div class="mb-3">
+            <input id="debtSearchInput" type="text" placeholder="Tìm tên khách quen hoặc số điện thoại..."
+              class="w-full sm:max-w-md px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-amber-500 focus:outline-none" />
+          </div>
+
+          <div id="debtCustomersList" class="flex flex-col gap-3"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: HISTORY & DAILY SUMMARY (CHỐT SỔ) -->
+      <section id="viewHistory" class="hidden flex-col gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <p class="text-xs font-bold text-slate-500 uppercase">Doanh thu thực thu hôm nay</p>
+            <p id="statTodayRevenue" class="text-3xl font-extrabold text-emerald-600 mt-1">0đ</p>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+            <p class="text-xs font-bold text-slate-500 uppercase">Số đơn hôm nay</p>
+            <p id="statTodayOrders" class="text-3xl font-extrabold text-slate-900 mt-1">0</p>
+          </div>
+          <div class="bg-amber-50 rounded-2xl border border-amber-200 p-4 shadow-sm">
+            <p class="text-xs font-bold text-amber-800 uppercase">Đã bớt / Khuyến mãi hôm nay</p>
+            <p id="statTodayDiscount" class="text-3xl font-extrabold text-amber-600 mt-1">0đ</p>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-lg font-extrabold text-slate-900">Lịch sử đơn hàng gần đây</h2>
+            <button id="clearHistoryBtn" type="button" class="text-xs font-bold text-rose-600 hover:bg-rose-50 px-3 py-1.5 rounded-lg">
+              Xóa lịch sử
+            </button>
+          </div>
+          <div id="historyList" class="divide-y divide-slate-100"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- MODAL: Quick Add / Edit Product -->
+  <div id="productModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="productModalTitle" class="text-lg font-extrabold text-slate-900">Thêm sản phẩm mới</h3>
+        <button type="button" data-close-modal="productModal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="productModalForm" class="flex flex-col gap-3.5">
+        <input id="pmOriginalId" type="hidden" />
+        <input id="pmAddToCartAfter" type="hidden" value="0" />
+
+        <div>
+          <label class="block text-xs font-bold text-slate-600 uppercase mb-1">Loại sản phẩm</label>
+          <select id="pmType" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold focus:border-emerald-500 focus:outline-none">
+            <option value="barcode">Có mã vạch</option>
+            <option value="quick">Không có mã vạch (Hiện ở nút bấm nhanh)</option>
+          </select>
+        </div>
+
+        <div id="pmBarcodeField">
+          <label for="pmBarcode" class="block text-xs font-bold text-slate-600 uppercase mb-1">Mã vạch</label>
+          <input id="pmBarcode" type="text" placeholder="VD: 8934563138165"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-mono font-bold text-slate-800 focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label for="pmName" class="block text-xs font-bold text-slate-600 uppercase mb-1">Tên hàng</label>
+          <input id="pmName" type="text" required placeholder="VD: Mì Hảo Hảo tôm chua cay"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-base font-semibold focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label for="pmPrice" class="block text-xs font-bold text-slate-600 uppercase mb-1">Giá bán (VNĐ)</label>
+          <input id="pmPrice" type="number" min="0" step="500" required placeholder="VD: 4500"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-lg font-extrabold text-emerald-700 focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div class="flex justify-end gap-2 mt-2">
+          <button type="button" data-close-modal="productModal" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-sm text-slate-700">Hủy</button>
+          <button type="submit" id="pmSubmitBtn" class="tap-btn px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm">Lưu sản phẩm</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Settings (Store Info & VietQR) -->
+  <div id="settingsModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto custom-scroll">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-extrabold text-slate-900">Cài đặt cửa hàng & VietQR</h3>
+        <button type="button" data-close-modal="settingsModal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="settingsForm" class="flex flex-col gap-4">
+        <div>
+          <label for="setShopName" class="block text-xs font-bold text-slate-600 uppercase mb-1">Tên tiệm tạp hóa</label>
+          <input id="setShopName" type="text" placeholder="VD: Tạp Hóa Cô Lan"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-200 flex flex-col gap-3">
+          <span class="text-sm font-extrabold text-blue-900 flex items-center gap-1.5">
+            <i data-lucide="qr-code" class="w-4 h-4"></i> Tài khoản nhận chuyển khoản VietQR (tùy chọn)
+          </span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="setBankId" class="block text-xs font-bold text-slate-600 mb-1">Mã ngân hàng (MB, VCB, TCB...)</label>
+              <input id="setBankId" type="text" placeholder="MB"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-bold uppercase focus:border-blue-500 focus:outline-none" />
+            </div>
+            <div>
+              <label for="setBankAcc" class="block text-xs font-bold text-slate-600 mb-1">Số tài khoản</label>
+              <input id="setBankAcc" type="text" placeholder="0987654321"
+                class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono font-bold focus:border-blue-500 focus:outline-none" />
+            </div>
+          </div>
+          <div>
+            <label for="setBankName" class="block text-xs font-bold text-slate-600 mb-1">Tên chủ tài khoản (không dấu)</label>
+            <input id="setBankName" type="text" placeholder="NGUYEN THI LAN"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-bold uppercase focus:border-blue-500 focus:outline-none" />
+          </div>
+          <div>
+            <label for="setBankNote" class="block text-xs font-bold text-slate-600 mb-1">Nội dung chuyển khoản mặc định (mã loa nếu có)</label>
+            <input id="setBankNote" type="text" placeholder="VD: W2509003661"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-mono font-bold focus:border-blue-500 focus:outline-none" />
+            <p class="text-[11px] text-slate-500 mt-1">Điền đúng mã loa thông báo (nếu dùng) để khi khách quét QR trên laptop, loa tự đọc số tiền.</p>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+          <div>
+            <p class="text-xs font-bold text-slate-800">Tài khoản đang đăng nhập</p>
+            <p id="settingsAccountInfo" class="text-xs text-slate-500 mt-0.5"></p>
+          </div>
+          <button id="settingsLogoutBtn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs shrink-0">
+            Đăng xuất
+          </button>
+        </div>
+
+        <div class="flex justify-end gap-2">
+          <button type="button" data-close-modal="settingsModal" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-sm text-slate-700">Đóng</button>
+          <button type="submit" class="tap-btn px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm">Lưu cài đặt</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: VietQR Payment -->
+  <div id="qrModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl text-center">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-extrabold text-slate-900">Quét mã thanh toán VietQR</h3>
+        <button type="button" data-close-modal="qrModal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="bg-slate-50 rounded-xl p-3 border border-slate-200 mb-3 flex items-center justify-center min-h-[240px]">
+        <img id="qrImage" src="" alt="Mã VietQR thanh toán" class="max-w-full h-auto rounded-lg" />
+      </div>
+      <p id="qrAmountText" class="text-2xl font-extrabold text-emerald-700 mb-1">0đ</p>
+      <p id="qrAccountText" class="text-xs font-semibold text-slate-500 mb-1"></p>
+      <p id="qrNoteText" class="text-xs font-mono font-bold text-blue-700 bg-blue-50 rounded-lg px-2.5 py-1 inline-block mb-4 hidden"></p>
+      <div class="flex gap-2">
+        <button type="button" data-close-modal="qrModal" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-sm text-slate-700">Đóng</button>
+        <button id="qrConfirmPaidBtn" type="button" class="tap-btn flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm">Đã nhận tiền</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Pair Phone as Wireless Barcode Gun -->
+  <div id="phonePairModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl text-center">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+          <i data-lucide="smartphone" class="w-5 h-5 text-sky-600"></i>
+          <span>Kết nối ĐT làm súng quét</span>
+        </h3>
+        <button type="button" data-close-modal="phonePairModal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <p id="pairStatusBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 mb-3">
+        Đang tạo mã kết nối...
+      </p>
+      <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col items-center justify-center mb-3">
+        <div id="pairQrBox" class="bg-white p-2 rounded-lg shadow-xs min-h-[176px] min-w-[176px] flex items-center justify-center"></div>
+        <p class="text-xs font-mono font-bold text-slate-600 mt-2">Mã phòng: <span id="pairRoomCodeText" class="text-slate-900">---</span></p>
+      </div>
+      <p class="text-xs text-slate-600 leading-relaxed mb-3">
+        Mở Camera trên điện thoại quét mã QR trên để mở chế độ súng quét không dây. Quét xong mã tự nhảy vào giỏ trên laptop!
+      </p>
+      <div class="flex gap-2">
+        <button id="copyPairLinkBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold text-xs">
+          Copy link gửi ĐT
+        </button>
+        <button type="button" data-close-modal="phonePairModal" class="flex-1 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs">
+          Ẩn (giữ kết nối)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- OVERLAY: Mobile Wireless Barcode Gun Mode -->
+  <div id="mobileScannerMode" class="fixed inset-0 z-50 hidden bg-slate-950 text-white flex-col">
+    <div class="px-4 py-3 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+      <div>
+        <h2 class="text-base font-extrabold text-white flex items-center gap-2">
+          <i data-lucide="scan-barcode" class="w-5 h-5 text-emerald-400"></i>
+          <span>Súng Quét Không Dây</span>
+        </h2>
+        <p id="mobileConnStatus" class="text-xs font-semibold text-amber-400">Đang kết nối tới laptop...</p>
+      </div>
+      <button id="exitMobileModeBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200">
+        Thoát
+      </button>
+    </div>
+
+    <div class="relative flex-1 bg-black flex items-center justify-center overflow-hidden">
+      <video id="mobileCamVideo" class="w-full h-full object-cover" autoplay playsinline muted></video>
+      <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <div class="w-4/5 max-w-[320px] h-32 border-2 border-emerald-400 rounded-2xl shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] relative">
+          <div class="absolute inset-x-3 top-1/2 h-0.5 bg-rose-500 animate-pulse"></div>
+        </div>
+      </div>
+      <div id="mobileScanFlash" class="pointer-events-none absolute inset-0 bg-emerald-400/35 opacity-0 transition-opacity duration-150"></div>
+    </div>
+
+    <div class="p-4 bg-slate-900 border-t border-slate-800 flex flex-col gap-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span id="mobileLastSentText" class="text-slate-300 font-semibold">Đưa cam sau cách mã 20–30cm</span>
+        <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1 bg-slate-800 border border-slate-700 rounded-lg p-0.5">
+            <button type="button" data-mzoom="1" class="mzoom-btn px-2 py-1 rounded text-xs font-bold text-slate-300">1x</button>
+            <button type="button" data-mzoom="1.5" class="mzoom-btn px-2 py-1 rounded text-xs font-bold bg-emerald-600 text-white">1.5x</button>
+            <button type="button" data-mzoom="2" class="mzoom-btn px-2 py-1 rounded text-xs font-bold text-slate-300">2x</button>
+            <button type="button" data-mzoom="2.5" class="mzoom-btn px-2 py-1 rounded text-xs font-bold text-slate-300">2.5x</button>
+            <button type="button" data-mzoom="3" class="mzoom-btn px-2 py-1 rounded text-xs font-bold text-slate-300">3x</button>
+          </div>
+          <button id="mobileTorchBtn" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-amber-300 font-bold">Đèn</button>
+          <button id="mobileStartCamBtn" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">Bật lại Cam</button>
+        </div>
+      </div>
+      <form id="mobileManualForm" class="flex gap-2">
+        <input id="mobileManualInput" type="text" inputmode="numeric" placeholder="Hoặc gõ số mã vạch gửi sang laptop..."
+          class="flex-1 px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+        <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-600 font-bold text-sm text-white">Gửi</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Ghi nợ (từ giỏ hàng hoặc thêm tay) -->
+  <div id="debtAddModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl max-h-[90vh] overflow-y-auto custom-scroll">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+          <i data-lucide="book-open" class="w-5 h-5 text-amber-600"></i>
+          <span>Ghi vào Sổ nợ</span>
+        </h3>
+        <button type="button" data-close-modal="debtAddModal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="debtAddForm" class="flex flex-col gap-3.5">
+        <input id="debtFromCartFlag" type="hidden" value="0" />
+
+        <div id="debtQuickPickBox" class="hidden">
+          <p class="text-[11px] font-bold text-slate-500 uppercase mb-1.5">Chọn nhanh khách quen:</p>
+          <div id="debtQuickPickList" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <div>
+          <label for="debtCustName" class="block text-xs font-bold text-slate-600 uppercase mb-1">Tên khách hàng *</label>
+          <input id="debtCustName" type="text" required placeholder="VD: Cô Ba đầu ngõ"
+            class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 text-base font-bold text-slate-900 focus:border-amber-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label for="debtCustPhone" class="block text-xs font-bold text-slate-600 uppercase mb-1">Số điện thoại (tùy chọn)</label>
+          <input id="debtCustPhone" type="tel" placeholder="VD: 0987654321"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold focus:border-amber-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label for="debtAmountInput" class="block text-xs font-bold text-slate-600 uppercase mb-1">Số tiền ghi nợ (VNĐ) *</label>
+          <input id="debtAmountInput" type="number" min="500" step="500" required placeholder="VD: 50000"
+            class="w-full px-3.5 py-2.5 rounded-xl border-2 border-amber-300 bg-amber-50/40 text-xl font-extrabold text-rose-600 focus:border-amber-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label for="debtNoteInput" class="block text-xs font-bold text-slate-600 uppercase mb-1">Ghi chú / Danh sách món</label>
+          <textarea id="debtNoteInput" rows="2" placeholder="VD: Lấy 2 hộp sữa, 1 gói mì..."
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-medium focus:border-amber-500 focus:outline-none"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2 mt-1">
+          <button type="button" data-close-modal="debtAddModal" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-sm text-slate-700">Hủy</button>
+          <button type="submit" class="tap-btn px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-sm">Lưu ghi nợ</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Trả nợ (hết hoặc một phần) + VietQR thu nợ -->
+  <div id="debtPayModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+          <i data-lucide="wallet" class="w-5 h-5 text-emerald-600"></i>
+          <span>Thu nợ khách hàng</span>
+        </h3>
+        <button type="button" data-close-modal="debtPayModal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <input id="payDebtCustId" type="hidden" />
+      <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 mb-3">
+        <p id="payDebtCustName" class="font-extrabold text-base text-slate-900"></p>
+        <p class="text-xs text-slate-600 mt-0.5">Đang còn nợ: <span id="payDebtCurrentBalance" class="font-extrabold text-rose-600 text-sm">0đ</span></p>
+      </div>
+
+      <form id="debtPayForm" class="flex flex-col gap-3">
+        <div>
+          <label for="payDebtAmountInput" class="block text-xs font-bold text-slate-600 uppercase mb-1">Số tiền khách trả (VNĐ)</label>
+          <input id="payDebtAmountInput" type="number" min="1000" step="500" required
+            class="w-full px-3.5 py-2.5 rounded-xl border-2 border-emerald-400 text-xl font-extrabold text-emerald-700 focus:border-emerald-600 focus:outline-none" />
+        </div>
+
+        <div class="grid grid-cols-3 gap-1.5">
+          <button id="payDebtFullBtn" type="button" class="tap-btn py-1.5 px-2 rounded-lg bg-emerald-600 text-white font-bold text-xs">Trả hết</button>
+          <button id="payDebtHalfBtn" type="button" class="tap-btn py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs">Trả 50%</button>
+          <button type="button" data-pay-preset="50000" class="pay-preset-btn tap-btn py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs">50k</button>
+          <button type="button" data-pay-preset="100000" class="pay-preset-btn tap-btn py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs">100k</button>
+          <button type="button" data-pay-preset="200000" class="pay-preset-btn tap-btn py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs">200k</button>
+          <button type="button" data-pay-preset="500000" class="pay-preset-btn tap-btn py-1.5 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs">500k</button>
+        </div>
+
+        <p class="text-xs font-semibold text-slate-600">
+          Còn lại sau khi trả: <span id="payDebtRemainPreview" class="font-extrabold text-slate-900">0đ</span>
+        </p>
+
+        <div>
+          <label for="payDebtNoteInput" class="block text-xs font-bold text-slate-600 uppercase mb-1">Ghi chú (tùy chọn)</label>
+          <input id="payDebtNoteInput" type="text" placeholder="VD: Chuyển khoản / Tiền mặt"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-medium focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div class="grid grid-cols-5 gap-2 mt-1">
+          <button id="payDebtQrBtn" type="button" class="tap-btn col-span-2 py-2.5 px-2 rounded-xl border-2 border-blue-600 text-blue-700 hover:bg-blue-50 font-bold text-xs flex items-center justify-center gap-1">
+            <i data-lucide="qr-code" class="w-4 h-4"></i>
+            <span>QR thu nợ</span>
+          </button>
+          <button type="submit" class="tap-btn col-span-3 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm">
+            Xác nhận đã thu
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: In-page Confirmation -->
+  <div id="confirmModal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl">
+      <h3 id="confirmTitle" class="text-lg font-extrabold text-slate-900 mb-2">Xác nhận</h3>
+      <p id="confirmMessage" class="text-sm text-slate-600 mb-5"></p>
+      <div class="flex justify-end gap-2">
+        <button id="confirmCancelBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-sm text-slate-700">Hủy</button>
+        <button id="confirmOkBtn" type="button" class="tap-btn px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm">Đồng ý</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Optional: điền trực tiếp Supabase URL & Anon Key ở đây khi đưa lên web chính thức
+      const DEFAULT_SUPABASE_URL = '';
+      const DEFAULT_SUPABASE_ANON_KEY = '';
+
+      const META_KEYS = {
+        supaCfg: 'taphoa_v2_supabase_cfg',
+        localUsers: 'taphoa_v2_local_users',
+        activeSession: 'taphoa_v2_active_session'
+      };
+
+      // ---------- SAFE STORAGE ----------
+      function safeRead(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+
+      function safeWrite(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch (e) {}
+      }
+
+      function safeRemove(key) {
+        try {
+          localStorage.removeItem(key);
+        } catch (e) {}
+      }
+
+      // ---------- PASSWORD HASH (SHA-256 for local multi-account demo mode) ----------
+      async function hashPassword(plain) {
+        const text = String(plain || '');
+        if (window.crypto && window.crypto.subtle) {
+          const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+          return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+        let h = 0;
+        for (let i = 0; i < text.length; i++) h = (Math.imul(31, h) + text.charCodeAt(i)) | 0;
+        return 'fb_' + h;
+      }
+
+      // ---------- DEFAULT STARTER DATA FOR NEW STORES ----------
+      const DEFAULT_PRODUCTS = [
+        { id: '8934563138165', barcode: '8934563138165', name: 'Mì Hảo Hảo tôm chua cay', price: 4500, type: 'barcode' },
+        { id: '8935049500544', barcode: '8935049500544', name: 'Coca-Cola lon 320ml', price: 10000, type: 'barcode' },
+        { id: '8934673606233', barcode: '8934673606233', name: 'Sữa tươi Vinamilk 180ml', price: 8500, type: 'barcode' },
+        { id: '8936017360017', barcode: '8936017360017', name: 'Nước mắm Nam Ngư 750ml', price: 42000, type: 'barcode' },
+        { id: '8934588012228', barcode: '8934588012228', name: 'Nước suối Aquafina 500ml', price: 5000, type: 'barcode' },
+        { id: '8934988010015', barcode: '8934988010015', name: 'Dầu ăn Simply 1L', price: 62000, type: 'barcode' },
+        { id: 'quick_trung', barcode: '', name: 'Trứng gà (quả)', price: 3500, type: 'quick' },
+        { id: 'quick_da', barcode: '', name: 'Đá viên (túi)', price: 5000, type: 'quick' },
+        { id: 'quick_hanhtoi', barcode: '', name: 'Hành / Tỏi lẻ', price: 5000, type: 'quick' },
+        { id: 'quick_keo', barcode: '', name: 'Kẹo / Bánh lẻ', price: 2000, type: 'quick' },
+        { id: 'quick_tuinilon', barcode: '', name: 'Túi nilon', price: 1000, type: 'quick' },
+        { id: 'quick_raucu', barcode: '', name: 'Rau củ (bó)', price: 10000, type: 'quick' }
+      ];
+
+      function defaultSettingsFor(shopName) {
+        return {
+          shopName: shopName || 'Tạp Hóa Nhà Mình',
+          bankId: '',
+          bankAcc: '',
+          bankName: '',
+          bankNote: '',
+          soundEnabled: true,
+          mirrorCamera: true
+        };
+      }
+
+      // ---------- SUPABASE CLIENT ----------
+      let supabaseClient = null;
+      let usingCloud = false;
+
+      function getSavedSupaCfg() {
+        const saved = safeRead(META_KEYS.supaCfg, null);
+        if (saved && saved.url && saved.key) return saved;
+        if (DEFAULT_SUPABASE_URL && DEFAULT_SUPABASE_ANON_KEY) {
+          return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_ANON_KEY };
+        }
+        return null;
+      }
+
+      function initSupabase() {
+        const cfg = getSavedSupaCfg();
+        supabaseClient = null;
+        usingCloud = false;
+        const badge = document.getElementById('authModeBadge');
+        const chip = document.getElementById('syncModeChip');
+
+        if (cfg && typeof window.supabase !== 'undefined' && window.supabase.createClient) {
+          try {
+            supabaseClient = window.supabase.createClient(cfg.url, cfg.key);
+            usingCloud = true;
+            badge.className = 'inline-flex items-center gap-1.5 mt-3 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-900/60 text-emerald-300 border border-emerald-700';
+            badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>Đã nối Supabase Cloud (đa thiết bị)</span>';
+            chip.textContent = 'Cloud';
+            chip.className = 'hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800';
+            document.getElementById('cfgSupaUrl').value = cfg.url;
+            document.getElementById('cfgSupaKey').value = cfg.key;
+            return true;
+          } catch (e) {
+            usingCloud = false;
+          }
+        }
+        badge.className = 'inline-flex items-center gap-1.5 mt-3 px-3 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-amber-300 border border-slate-700';
+        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>Chế độ nội bộ (chưa gắn Supabase Cloud)</span>';
+        chip.textContent = 'Nội bộ';
+        chip.className = 'hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600';
+        return false;
+      }
+
+      // ---------- CURRENT USER & STORE STATE ----------
+      let currentUser = null; // { id, email, shopName }
+      let products = [];
+      let history = [];
+      let debts = []; // [{ id, name, phone, balance, entries: [{ id, type: 'debt'|'pay', amount, note, timeStr, dateKey }] }]
+      let expandedDebtIds = new Set();
+      let activeQrDebtContext = null; // { custId, amount, note } when QR opened for debt repayment
+      let settings = defaultSettingsFor('Tạp Hóa Nhà Mình');
+
+      let cart = [];
+      let discountType = 'vnd'; // 'vnd' | 'pct'
+      let discountValue = 0;
+      let discountNote = '';
+      let customerPaid = 0;
+
+      // Scanner state
+      let mediaStream = null;
+      let scanLoopTimer = null;
+      let isDecodingFrame = false;
+      let scanFrameCounter = 0;
+      let cameraRunning = false;
+      let cameraZoom = 1.5;
+      let pendingCandidate = { code: '', count: 0, time: 0 };
+      let lastScannedCode = '';
+      let lastScannedTime = 0;
+      let audioCtx = null;
+      let confirmCallback = null;
+
+      // ---------- STORE PERSISTENCE (ISOLATED PER ACCOUNT) ----------
+      function storeKey(kind) {
+        const uid = currentUser ? currentUser.id : 'guest';
+        return `taphoa_v2_store_${uid}_${kind}`;
+      }
+
+      async function loadCurrentStoreData() {
+        if (!currentUser) return;
+        // Start with local cache for instant load
+        products = safeRead(storeKey('products'), DEFAULT_PRODUCTS.map(p => ({ ...p })));
+        history = safeRead(storeKey('history'), []);
+        debts = safeRead(storeKey('debts'), []);
+        settings = Object.assign({}, defaultSettingsFor(currentUser.shopName), safeRead(storeKey('settings'), {}));
+
+        if (usingCloud && supabaseClient) {
+          try {
+            const { data, error } = await supabaseClient
+              .from('stores')
+              .select('shop_name, products, history, debts, settings')
+              .eq('owner_id', currentUser.id)
+              .maybeSingle();
+
+            if (!error && data) {
+              if (Array.isArray(data.products)) products = data.products;
+              if (Array.isArray(data.history)) history = data.history;
+              if (Array.isArray(data.debts)) debts = data.debts;
+              if (data.settings && typeof data.settings === 'object') {
+                settings = Object.assign({}, defaultSettingsFor(data.shop_name || currentUser.shopName), data.settings);
+              }
+              if (data.shop_name) settings.shopName = data.shop_name;
+              safeWrite(storeKey('products'), products);
+              safeWrite(storeKey('history'), history);
+              safeWrite(storeKey('debts'), debts);
+              safeWrite(storeKey('settings'), settings);
+            } else if (!error && !data) {
+              await pushStoreToCloud();
+            }
+          } catch (e) {
+            // Fallback if debts column not yet created on Supabase
+          }
+        }
+      }
+
+      let cloudSaveTimer = null;
+      function saveStoreData(kinds) {
+        if (!currentUser) return;
+        const list = kinds || ['products', 'history', 'debts', 'settings'];
+        if (list.includes('products')) safeWrite(storeKey('products'), products);
+        if (list.includes('history')) safeWrite(storeKey('history'), history);
+        if (list.includes('debts')) safeWrite(storeKey('debts'), debts);
+        if (list.includes('settings')) safeWrite(storeKey('settings'), settings);
+
+        if (usingCloud && supabaseClient) {
+          clearTimeout(cloudSaveTimer);
+          cloudSaveTimer = setTimeout(pushStoreToCloud, 600);
+        }
+      }
+
+      async function pushStoreToCloud() {
+        if (!usingCloud || !supabaseClient || !currentUser) return;
+        try {
+          await supabaseClient.from('stores').upsert({
+            owner_id: currentUser.id,
+            shop_name: settings.shopName || currentUser.shopName,
+            products: products,
+            history: history,
+            debts: debts,
+            settings: settings,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'owner_id' });
+        } catch (e) {
+          // Non-fatal; local cache still kept safe
+        }
+      }
+
+      // ---------- UTILITIES ----------
+      function formatVND(num) {
+        const n = Math.round(Number(num) || 0);
+        return n.toLocaleString('vi-VN') + 'đ';
+      }
+
+      function getTodayKey() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // ---------- WEB AUDIO BEEP ----------
+      function playBeep(type) {
+        if (!settings.soundEnabled) return;
+        try {
+          if (!audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            audioCtx = new Ctx();
+          }
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          if (type === 'scan') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(1850, now);
+            gain.gain.setValueAtTime(0.25, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            osc.start(now);
+            osc.stop(now + 0.095);
+          } else if (type === 'unknown') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(620, now);
+            osc.frequency.setValueAtTime(480, now + 0.1);
+            gain.gain.setValueAtTime(0.22, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+            osc.start(now);
+            osc.stop(now + 0.23);
+          } else if (type === 'checkout') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, now);
+            osc.frequency.setValueAtTime(1320, now + 0.08);
+            gain.gain.setValueAtTime(0.22, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+            osc.start(now);
+            osc.stop(now + 0.26);
+          }
+        } catch (e) {}
+      }
+
+      // ---------- TOAST & MODALS ----------
+      function showToast(message, variant) {
+        const container = document.getElementById('toastContainer');
+        const el = document.createElement('div');
+        const styles = {
+          success: 'bg-emerald-700 text-white',
+          error: 'bg-rose-600 text-white',
+          info: 'bg-slate-900 text-white',
+          warn: 'bg-amber-600 text-white'
+        };
+        el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-sm font-bold flex items-center gap-2 transition-all duration-200 ${styles[variant] || styles.info}`;
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => el.remove(), 220);
+        }, 2800);
+      }
+
+      function openConfirm(title, message, onOk) {
+        document.getElementById('confirmTitle').textContent = title;
+        document.getElementById('confirmMessage').textContent = message;
+        confirmCallback = onOk;
+        openModal('confirmModal');
+      }
+
+      function closeModal(id) {
+        const m = document.getElementById(id);
+        if (!m) return;
+        m.classList.add('hidden');
+        m.classList.remove('flex');
+      }
+
+      function openModal(id) {
+        const m = document.getElementById(id);
+        if (!m) return;
+        m.classList.remove('hidden');
+        m.classList.add('flex');
+      }
+
+      // ---------- PRICING & DISCOUNT CALCULATIONS ----------
+      function getCartSubtotal() {
+        return cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+      }
+
+      function getCartDiscount() {
+        const sub = getCartSubtotal();
+        if (sub <= 0 || discountValue <= 0) return 0;
+        let raw = discountType === 'pct'
+          ? Math.round(sub * (Math.min(100, discountValue) / 100))
+          : Math.round(discountValue);
+        return Math.min(sub, Math.max(0, raw));
+      }
+
+      function getCartTotal() {
+        return Math.max(0, getCartSubtotal() - getCartDiscount());
+      }
+
+      function resetDiscount() {
+        discountType = 'vnd';
+        discountValue = 0;
+        discountNote = '';
+        document.getElementById('customDiscountInput').value = '';
+        updateDiscountTypeButtons();
+      }
+
+      function updateDiscountTypeButtons() {
+        const vndBtn = document.getElementById('discTypeVnd');
+        const pctBtn = document.getElementById('discTypePct');
+        if (discountType === 'vnd') {
+          vndBtn.className = 'px-2.5 py-1.5 text-xs font-extrabold bg-amber-500 text-white';
+          pctBtn.className = 'px-2.5 py-1.5 text-xs font-extrabold text-amber-800 hover:bg-amber-50';
+        } else {
+          pctBtn.className = 'px-2.5 py-1.5 text-xs font-extrabold bg-amber-500 text-white';
+          vndBtn.className = 'px-2.5 py-1.5 text-xs font-extrabold text-amber-800 hover:bg-amber-50';
+        }
+      }
+
+      // ---------- AUTH FLOW ----------
+      function showAuthError(elId, msg) {
+        const el = document.getElementById(elId);
+        if (!msg) {
+          el.classList.add('hidden');
+          el.textContent = '';
+        } else {
+          el.classList.remove('hidden');
+          el.textContent = msg;
+        }
+      }
+
+      function switchAuthTab(tab) {
+        const loginBtn = document.getElementById('authTabLogin');
+        const signupBtn = document.getElementById('authTabSignup');
+        const loginForm = document.getElementById('loginForm');
+        const signupForm = document.getElementById('signupForm');
+        showAuthError('loginError', '');
+        showAuthError('signupError', '');
+        if (tab === 'login') {
+          loginBtn.className = 'py-2 rounded-lg text-sm font-bold bg-white text-emerald-700 shadow-xs transition';
+          signupBtn.className = 'py-2 rounded-lg text-sm font-semibold text-slate-600 hover:text-slate-900 transition';
+          loginForm.classList.remove('hidden');
+          loginForm.classList.add('flex');
+          signupForm.classList.add('hidden');
+          signupForm.classList.remove('flex');
+        } else {
+          signupBtn.className = 'py-2 rounded-lg text-sm font-bold bg-white text-emerald-700 shadow-xs transition';
+          loginBtn.className = 'py-2 rounded-lg text-sm font-semibold text-slate-600 hover:text-slate-900 transition';
+          signupForm.classList.remove('hidden');
+          signupForm.classList.add('flex');
+          loginForm.classList.add('hidden');
+          loginForm.classList.remove('flex');
+        }
+      }
+
+      async function enterApp(userObj) {
+        currentUser = userObj;
+        safeWrite(META_KEYS.activeSession, currentUser);
+        await loadCurrentStoreData();
+        cart = [];
+        customerPaid = 0;
+        resetDiscount();
+        document.getElementById('customerPaidInput').value = '';
+
+        document.getElementById('authScreen').classList.add('hidden');
+        document.getElementById('appShell').classList.remove('hidden');
+        document.getElementById('appShell').classList.add('flex');
+
+        renderHeaderStats();
+        renderQuickItems();
+        renderCart();
+        renderCatalog();
+        renderHistory();
+        switchTab('pos');
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      async function logoutUser() {
+        await stopCamera();
+        if (usingCloud && supabaseClient) {
+          try { await supabaseClient.auth.signOut(); } catch (e) {}
+        }
+        currentUser = null;
+        safeRemove(META_KEYS.activeSession);
+        document.getElementById('appShell').classList.add('hidden');
+        document.getElementById('appShell').classList.remove('flex');
+        document.getElementById('authScreen').classList.remove('hidden');
+        switchAuthTab('login');
+        showToast('Đã đăng xuất cửa hàng.', 'info');
+      }
+
+      // ---------- RENDERING ----------
+      function renderHeaderStats() {
+        document.getElementById('shopTitleDisplay').textContent = settings.shopName || 'Tạp Hóa Nhà Mình';
+        document.getElementById('headerAccountLabel').textContent = currentUser ? currentUser.email : '';
+        const today = getTodayKey();
+        const todayOrders = history.filter(o => o.dateKey === today);
+        const todayRev = todayOrders.reduce((s, o) => s + o.total, 0);
+        document.getElementById('headerOrderCount').textContent = todayOrders.length;
+        document.getElementById('headerRevenue').textContent = formatVND(todayRev);
+        const activeDebtCount = debts.filter(c => (Number(c.balance) || 0) > 0).length;
+        const dbBadge = document.getElementById('navDebtsBadge');
+        if (dbBadge) {
+          dbBadge.textContent = activeDebtCount;
+          dbBadge.classList.toggle('hidden', activeDebtCount === 0);
+        }
+
+        document.getElementById('soundLabel').textContent = settings.soundEnabled ? 'Tiếng Tít: Bật' : 'Tiếng Tít: Tắt';
+        document.getElementById('soundIcon').setAttribute('data-lucide', settings.soundEnabled ? 'volume-2' : 'volume-x');
+        document.getElementById('mirrorLabel').textContent = settings.mirrorCamera ? 'Lật cam: Bật' : 'Lật cam: Tắt';
+        applyVideoTransform();
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function renderQuickItems() {
+        const grid = document.getElementById('quickItemsGrid');
+        const quickList = products.filter(p => p.type === 'quick');
+        if (quickList.length === 0) {
+          grid.innerHTML = `<div class="col-span-full text-center py-6 text-sm text-slate-400 font-medium">Chưa có nút bấm nhanh. Bấm "+ Thêm nút" ở trên để tạo.</div>`;
+          return;
+        }
+        grid.innerHTML = quickList.map(item => `
+          <button type="button" data-quick-id="${escapeHtml(item.id)}"
+            class="quick-item-btn tap-btn text-left p-3 rounded-xl border-2 border-slate-200 hover:border-amber-400 hover:bg-amber-50/60 bg-slate-50/70 transition flex flex-col justify-between min-h-[70px]">
+            <span class="font-bold text-sm sm:text-base text-slate-800 leading-snug line-clamp-2">${escapeHtml(item.name)}</span>
+            <span class="font-extrabold text-sm text-emerald-700 mt-1">${formatVND(item.price)}</span>
+          </button>
+        `).join('');
+      }
+
+      function renderCart() {
+        const list = document.getElementById('cartList');
+        const totalQty = cart.reduce((s, i) => s + i.qty, 0);
+        const subtotal = getCartSubtotal();
+        const discount = getCartDiscount();
+        const total = Math.max(0, subtotal - discount);
+
+        document.getElementById('cartItemCountBadge').textContent = `${totalQty} món`;
+        document.getElementById('cartTotalDisplay').textContent = formatVND(total);
+
+        const subRow = document.getElementById('subtotalRow');
+        const discRow = document.getElementById('discountSummaryRow');
+        const clearDiscBtn = document.getElementById('clearDiscountBtn');
+
+        if (discount > 0 && subtotal > 0) {
+          subRow.classList.remove('hidden');
+          discRow.classList.remove('hidden');
+          clearDiscBtn.classList.remove('hidden');
+          document.getElementById('cartSubtotalDisplay').textContent = formatVND(subtotal);
+          document.getElementById('cartDiscountDisplay').textContent = '-' + formatVND(discount);
+          document.getElementById('discountNoteLabel').textContent = discountNote || (discountType === 'pct' ? `Khuyến mãi (-${discountValue}%):` : 'Bớt khách quen:');
+        } else {
+          subRow.classList.add('hidden');
+          discRow.classList.add('hidden');
+          clearDiscBtn.classList.add('hidden');
+        }
+
+        if (cart.length === 0) {
+          list.innerHTML = `
+            <div class="py-8 text-center text-slate-400">
+              <p class="text-sm font-semibold">Giỏ hàng đang trống</p>
+              <p class="text-xs mt-1">Bắn mã vạch hoặc bấm chọn món bên trái</p>
+            </div>
+          `;
+        } else {
+          list.innerHTML = cart.map(item => `
+            <div class="py-2.5 flex items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <p class="font-bold text-base text-slate-900 truncate">${escapeHtml(item.name)}</p>
+                <p class="text-xs font-semibold text-slate-500">${formatVND(item.price)} × ${item.qty} = <span class="text-emerald-700 font-bold">${formatVND(item.price * item.qty)}</span></p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-cart-dec="${escapeHtml(item.id)}" class="tap-btn w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 font-extrabold text-slate-800 flex items-center justify-center">−</button>
+                <span class="w-7 text-center font-extrabold text-base text-slate-900">${item.qty}</span>
+                <button type="button" data-cart-inc="${escapeHtml(item.id)}" class="tap-btn w-8 h-8 rounded-lg bg-emerald-100 hover:bg-emerald-200 font-extrabold text-emerald-800 flex items-center justify-center">+</button>
+                <button type="button" data-cart-del="${escapeHtml(item.id)}" class="tap-btn w-8 h-8 rounded-lg text-rose-500 hover:bg-rose-50 flex items-center justify-center ml-0.5" title="Bỏ món">✕</button>
+              </div>
+            </div>
+          `).join('');
+        }
+
+        renderChange();
+      }
+
+      function renderChange() {
+        const total = getCartTotal();
+        const el = document.getElementById('changeAmountDisplay');
+        if (total === 0 || customerPaid <= 0) {
+          el.textContent = '0đ';
+          el.className = 'text-2xl font-extrabold text-slate-400';
+          return;
+        }
+        const diff = customerPaid - total;
+        if (diff >= 0) {
+          el.textContent = formatVND(diff);
+          el.className = 'text-2xl font-extrabold text-emerald-700';
+        } else {
+          el.textContent = 'Thiếu ' + formatVND(Math.abs(diff));
+          el.className = 'text-xl font-extrabold text-rose-600';
+        }
+      }
+
+      function renderCatalog() {
+        const tbody = document.getElementById('catalogTableBody');
+        const q = (document.getElementById('catalogSearchInput').value || '').trim().toLowerCase();
+        const filtered = products.filter(p =>
+          p.name.toLowerCase().includes(q) || (p.barcode && p.barcode.toLowerCase().includes(q))
+        );
+        if (filtered.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-slate-400 font-medium">Không tìm thấy sản phẩm nào.</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = filtered.map(p => `
+          <tr class="hover:bg-slate-50">
+            <td class="py-3 px-3">
+              ${p.type === 'barcode'
+                ? `<span class="font-mono text-xs font-bold bg-slate-100 text-slate-700 px-2 py-1 rounded-md">${escapeHtml(p.barcode)}</span>`
+                : `<span class="text-xs font-bold bg-amber-100 text-amber-800 px-2 py-1 rounded-md">Nút nhanh</span>`}
+            </td>
+            <td class="py-3 px-3 font-bold text-slate-900">${escapeHtml(p.name)}</td>
+            <td class="py-3 px-3 text-right font-extrabold text-emerald-700">${formatVND(p.price)}</td>
+            <td class="py-3 px-3 text-right whitespace-nowrap">
+              <button type="button" data-edit-prod="${escapeHtml(p.id)}" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 mr-1">Sửa</button>
+              <button type="button" data-del-prod="${escapeHtml(p.id)}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-xs font-bold text-rose-600">Xóa</button>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      function renderHistory() {
+        const today = getTodayKey();
+        const todayOrders = history.filter(o => o.dateKey === today);
+        const todayRev = todayOrders.reduce((s, o) => s + (o.total || 0), 0);
+        const todayDisc = todayOrders.reduce((s, o) => s + (o.discount || 0), 0);
+
+        document.getElementById('statTodayRevenue').textContent = formatVND(todayRev);
+        document.getElementById('statTodayOrders').textContent = todayOrders.length;
+        document.getElementById('statTodayDiscount').textContent = formatVND(todayDisc);
+
+        const container = document.getElementById('historyList');
+        if (history.length === 0) {
+          container.innerHTML = `<div class="py-10 text-center text-sm text-slate-400 font-medium">Chưa có đơn hàng nào được lưu.</div>`;
+          return;
+        }
+        container.innerHTML = history.slice(0, 60).map(order => `
+          <div class="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-extrabold text-slate-900 text-base">${formatVND(order.total)}</span>
+                <span class="text-xs font-semibold text-slate-500">${escapeHtml(order.timeStr)}</span>
+                ${order.isDebtPayment
+                  ? `<span class="text-[11px] font-bold bg-sky-100 text-sky-800 px-2 py-0.5 rounded-full">Thu nợ</span>`
+                  : ''}
+                ${order.discount > 0
+                  ? `<span class="text-[11px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">Đã bớt ${formatVND(order.discount)}</span>`
+                  : ''}
+              </div>
+              <p class="text-xs text-slate-600 mt-1">
+                ${order.items.map(i => `${escapeHtml(i.name)} ×${i.qty}`).join(', ')}
+              </p>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      // ---------- CART LOGIC ----------
+      function addToCart(product) {
+        const existing = cart.find(i => i.id === product.id);
+        if (existing) existing.qty += 1;
+        else cart.push({ id: product.id, name: product.name, price: Number(product.price) || 0, qty: 1 });
+        playBeep('scan');
+        flashScanSuccess();
+        renderCart();
+      }
+
+      function flashScanSuccess() {
+        const el = document.getElementById('scanFlash');
+        el.classList.remove('opacity-0');
+        el.classList.add('opacity-100');
+        setTimeout(() => { el.classList.remove('opacity-100'); el.classList.add('opacity-0'); }, 180);
+      }
+
+      function handleScannedCode(rawCode) {
+        const code = String(rawCode || '').trim();
+        if (!code) return;
+        const now = Date.now();
+        if (code === lastScannedCode && now - lastScannedTime < 1400) return;
+        lastScannedCode = code;
+        lastScannedTime = now;
+
+        const found = products.find(p => p.barcode === code || p.id === code);
+        if (found) {
+          addToCart(found);
+          showToast(`+1 ${found.name} (${formatVND(found.price)})`, 'success');
+        } else {
+          playBeep('unknown');
+          openProductModal({ barcode: code, type: 'barcode', addToCartAfter: true });
+          showToast(`Mã mới ${code} — nhập tên & giá để lưu luôn!`, 'warn');
+        }
+      }
+
+      // ---------- CAMERA SCANNER (ZBar-WASM + Quagga2 backup + ITF-14) ----------
+      const scanCanvas = document.createElement('canvas');
+      const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+      let sharedZbarDetector = null;
+
+      function applyVideoTransform() {
+        const video = document.getElementById('camVideo');
+        if (!video) return;
+        const flip = settings.mirrorCamera ? -1 : 1;
+        video.style.transform = `scaleX(${flip}) scale(${cameraZoom})`;
+      }
+
+      function getFastDetector() {
+        if (sharedZbarDetector) return sharedZbarDetector;
+        try {
+          if (typeof barcodeDetectorPolyfill !== 'undefined' && barcodeDetectorPolyfill.BarcodeDetectorPolyfill) {
+            sharedZbarDetector = new barcodeDetectorPolyfill.BarcodeDetectorPolyfill({
+              formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'code_128', 'code_39']
+            });
+            return sharedZbarDetector;
+          }
+          if ('BarcodeDetector' in window) {
+            sharedZbarDetector = new window.BarcodeDetector({
+              formats: ['ean_13', 'ean_8', 'upc_a', 'itf', 'code_128']
+            });
+            return sharedZbarDetector;
+          }
+        } catch (e) {}
+        return null;
+      }
+
+      function decodeWithQuagga(dataUrl, patchSize) {
+        return new Promise((resolve) => {
+          if (typeof Quagga === 'undefined') { resolve(null); return; }
+          let settled = false;
+          const guard = setTimeout(() => { if (!settled) { settled = true; resolve(null); } }, 1500);
+          try {
+            Quagga.decodeSingle({
+              src: dataUrl,
+              numOfWorkers: 0,
+              locate: true,
+              locator: { patchSize: patchSize || 'medium', halfSample: false },
+              decoder: { readers: ['ean_reader', 'ean_8_reader', 'upc_reader', 'code_128_reader'] }
+            }, (result) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(guard);
+              if (result && result.codeResult && result.codeResult.code) {
+                const codes = result.codeResult.decodedCodes || [];
+                const errs = codes.filter(c => typeof c.error === 'number').map(c => c.error);
+                const avgErr = errs.length ? errs.reduce((a, b) => a + b, 0) / errs.length : 0;
+                resolve({ code: result.codeResult.code, error: avgErr });
+              } else {
+                resolve(null);
+              }
+            });
+          } catch (e) {
+            if (!settled) { settled = true; clearTimeout(guard); resolve(null); }
+          }
+        });
+      }
+
+      function isValidRetailBarcode(code) {
+        const s = String(code || '').trim();
+        if (!s) return false;
+        if (/^https?:/i.test(s) || /^www\./i.test(s) || s.includes('/') || s.includes(' ')) return false;
+        if (s.length < 6) return false;
+        if (/^\d{13}$/.test(s)) {
+          let sum = 0;
+          for (let i = 0; i < 12; i++) sum += Number(s[i]) * (i % 2 === 0 ? 1 : 3);
+          return ((10 - (sum % 10)) % 10) === Number(s[12]);
+        }
+        if (/^\d{8}$/.test(s)) {
+          let sum = 0;
+          for (let i = 0; i < 7; i++) sum += Number(s[i]) * (i % 2 === 0 ? 3 : 1);
+          return ((10 - (sum % 10)) % 10) === Number(s[7]);
+        }
+        if (/^\d{12}$/.test(s)) {
+          let sum = 0;
+          for (let i = 0; i < 11; i++) sum += Number(s[i]) * (i % 2 === 0 ? 3 : 1);
+          return ((10 - (sum % 10)) % 10) === Number(s[11]);
+        }
+        if (/^\d{14}$/.test(s)) {
+          let sum = 0;
+          for (let i = 0; i < 13; i++) sum += Number(s[i]) * (i % 2 === 0 ? 3 : 1);
+          return ((10 - (sum % 10)) % 10) === Number(s[13]);
+        }
+        return s.length >= 8;
+      }
+
+      async function populateCameras() {
+        const select = document.getElementById('cameraSelect');
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
+        try {
+          const all = await navigator.mediaDevices.enumerateDevices();
+          const devices = all.filter(d => d.kind === 'videoinput');
+          if (devices.length > 0) {
+            const cur = select.value;
+            select.innerHTML = devices.map((d, i) => `<option value="${escapeHtml(d.deviceId)}">${escapeHtml(d.label || `Webcam ${i + 1}`)}</option>`).join('');
+            if (cur && devices.some(d => d.deviceId === cur)) select.value = cur;
+            if (devices.length > 1) select.classList.remove('hidden');
+            return devices;
+          }
+        } catch (e) {}
+        return [];
+      }
+
+      async function scanSingleFrame() {
+        if (!cameraRunning || isDecodingFrame) return;
+        const pmOpen = !document.getElementById('productModal').classList.contains('hidden');
+        if (pmOpen || document.hidden) {
+          scanLoopTimer = setTimeout(scanSingleFrame, 250);
+          return;
+        }
+        const video = document.getElementById('camVideo');
+        if (!video || video.readyState < 2 || !video.videoWidth) {
+          scanLoopTimer = setTimeout(scanSingleFrame, 80);
+          return;
+        }
+
+        isDecodingFrame = true;
+        scanFrameCounter += 1;
+        try {
+          const vw = video.videoWidth;
+          const vh = video.videoHeight;
+          const cropW = Math.max(300, Math.floor((vw * 0.84) / cameraZoom));
+          const cropH = Math.max(140, Math.floor((vh * 0.48) / cameraZoom));
+          const sx = Math.max(0, Math.floor((vw - cropW) / 2));
+          const sy = Math.max(0, Math.floor((vh - cropH) / 2));
+          const targetW = Math.min(760, Math.max(480, cropW));
+          const targetH = Math.round((cropH / cropW) * targetW);
+          scanCanvas.width = targetW;
+          scanCanvas.height = targetH;
+
+          const useGlareFilter = (scanFrameCounter % 2 === 0);
+          scanCtx.filter = useGlareFilter ? 'grayscale(1) contrast(1.65) brightness(1.05)' : 'none';
+          scanCtx.drawImage(video, sx, sy, cropW, cropH, 0, 0, targetW, targetH);
+          scanCtx.filter = 'none';
+
+          let hit = null;
+          const detector = getFastDetector();
+          if (detector) {
+            try {
+              const detected = await detector.detect(scanCanvas);
+              if (detected && detected.length > 0 && detected[0].rawValue) {
+                hit = { code: detected[0].rawValue, error: 0, engine: 'zbar' };
+              }
+            } catch (e) {}
+          }
+          if (!hit && (!detector || scanFrameCounter % 4 === 0)) {
+            const patch = (scanFrameCounter % 8 === 0) ? 'large' : 'medium';
+            hit = await decodeWithQuagga(scanCanvas.toDataURL('image/jpeg', 0.85), patch);
+          }
+
+          if (hit && hit.code && hit.error <= 0.26 && isValidRetailBarcode(hit.code)) {
+            const now = Date.now();
+            const isKnown = products.some(p => p.barcode === hit.code || p.id === hit.code);
+            if (hit.engine === 'zbar' || (isKnown && hit.error <= 0.16)) {
+              pendingCandidate = { code: '', count: 0, time: 0 };
+              document.getElementById('cameraStatusText').textContent = `Nhận nhanh: ${hit.code}`;
+              handleScannedCode(hit.code);
+            } else {
+              if (pendingCandidate.code === hit.code && now - pendingCandidate.time < 1400) {
+                pendingCandidate.count += 1;
+                pendingCandidate.time = now;
+              } else {
+                pendingCandidate = { code: hit.code, count: 1, time: now };
+              }
+              document.getElementById('cameraStatusText').textContent = `Đang bắt mã: ${hit.code} (${pendingCandidate.count}/2)`;
+              if (pendingCandidate.count >= 2) {
+                pendingCandidate = { code: '', count: 0, time: 0 };
+                handleScannedCode(hit.code);
+              }
+            }
+          }
+        } catch (e) {
+        } finally {
+          isDecodingFrame = false;
+          if (cameraRunning) scanLoopTimer = setTimeout(scanSingleFrame, 45);
+        }
+      }
+
+      async function startCamera(preferredDeviceId) {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('Trình duyệt không hỗ trợ bật camera ở chế độ này (cần HTTPS).', 'error');
+          return;
+        }
+        const placeholder = document.getElementById('cameraPlaceholder');
+        const video = document.getElementById('camVideo');
+        const btnText = document.getElementById('cameraBtnText');
+        const btn = document.getElementById('toggleCameraBtn');
+        const select = document.getElementById('cameraSelect');
+
+        try {
+          await stopCamera(true);
+          const chosenId = preferredDeviceId || select.value;
+          const vc = chosenId
+            ? { deviceId: { exact: chosenId }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+            : { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 } };
+          try {
+            mediaStream = await navigator.mediaDevices.getUserMedia({ video: vc, audio: false });
+          } catch (e) {
+            mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          }
+          const track = mediaStream.getVideoTracks()[0];
+          if (track && track.getCapabilities && track.applyConstraints) {
+            try {
+              const caps = track.getCapabilities();
+              if (caps.focusMode && caps.focusMode.includes('continuous')) {
+                await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+              }
+            } catch (e) {}
+          }
+          video.srcObject = mediaStream;
+          await video.play();
+
+          placeholder.classList.add('hidden');
+          video.classList.remove('hidden');
+          document.getElementById('cameraAimGuide').classList.remove('hidden');
+          document.getElementById('cameraStatusLine').classList.remove('hidden');
+          applyVideoTransform();
+          await populateCameras();
+
+          cameraRunning = true;
+          btnText.textContent = 'Tắt Camera';
+          btn.classList.remove('bg-emerald-600', 'hover:bg-emerald-700');
+          btn.classList.add('bg-rose-600', 'hover:bg-rose-700');
+          document.getElementById('cameraStatusText').textContent = `Cam đang chạy (${video.videoWidth}×${video.videoHeight}, Zoom ${cameraZoom}x).`;
+          scanLoopTimer = setTimeout(scanSingleFrame, 40);
+        } catch (err) {
+          video.classList.add('hidden');
+          document.getElementById('cameraAimGuide').classList.add('hidden');
+          document.getElementById('cameraStatusLine').classList.add('hidden');
+          placeholder.classList.remove('hidden');
+          cameraRunning = false;
+          showToast('Không bật được camera — hãy kiểm tra quyền camera hoặc dùng súng quét USB.', 'error');
+        }
+      }
+
+      async function stopCamera(silent) {
+        if (scanLoopTimer) { clearTimeout(scanLoopTimer); scanLoopTimer = null; }
+        isDecodingFrame = false;
+        if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+        const video = document.getElementById('camVideo');
+        if (video) { video.srcObject = null; video.classList.add('hidden'); }
+        cameraRunning = false;
+        if (!silent) {
+          document.getElementById('cameraAimGuide').classList.add('hidden');
+          document.getElementById('cameraStatusLine').classList.add('hidden');
+          document.getElementById('cameraPlaceholder').classList.remove('hidden');
+          const btnText = document.getElementById('cameraBtnText');
+          const btn = document.getElementById('toggleCameraBtn');
+          btnText.textContent = 'Bật Camera';
+          btn.classList.remove('bg-rose-600', 'hover:bg-rose-700');
+          btn.classList.add('bg-emerald-600', 'hover:bg-emerald-700');
+        }
+      }
+
+      // ---------- WIRELESS PHONE SCANNER (PeerJS WebRTC) ----------
+      let hostPeer = null;
+      let hostRoomId = '';
+      let activePhoneConns = [];
+      let mobilePeer = null;
+      let mobileConn = null;
+      let mobileRoomId = '';
+      let mobileReconnectTimer = null;
+      let mobileConnecting = false;
+      let mobileStream = null;
+      let mobileLoopTimer = null;
+      let mobileDecoding = false;
+      let mobileZoom = 1.5;
+      let mobileHwZoomActive = false;
+      let mobileTorchOn = false;
+      let mobileFrameCount = 0;
+      let mobilePending = { code: '', count: 0, time: 0 };
+      let mobileLastSent = { code: '', time: 0 };
+      const mobileCanvas = document.createElement('canvas');
+      const mobileCtx = mobileCanvas.getContext('2d', { willReadFrequently: true });
+
+      function getPairUrl(roomId) {
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.set('pair', roomId);
+          return u.toString();
+        } catch (e) { return ''; }
+      }
+
+      function updateHostPairUI(count) {
+        const badge = document.getElementById('pairStatusBadge');
+        const btnLabel = document.getElementById('phonePairBtnLabel');
+        if (count > 0) {
+          badge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 mb-3';
+          badge.textContent = `Đã kết nối ${count} điện thoại!`;
+          btnLabel.textContent = `ĐT đã nối (${count})`;
+        } else {
+          badge.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 mb-3';
+          badge.textContent = 'Đang chờ điện thoại quét QR...';
+          btnLabel.textContent = 'Quét bằng ĐT';
+        }
+      }
+
+      function initHostPeer() {
+        if (typeof Peer === 'undefined') {
+          showToast('Thư viện kết nối chưa tải xong!', 'error');
+          return;
+        }
+        if (hostPeer && !hostPeer.destroyed) return;
+        hostRoomId = 'taphoa-' + Math.random().toString(36).substring(2, 8);
+        document.getElementById('pairRoomCodeText').textContent = hostRoomId;
+        const qrBox = document.getElementById('pairQrBox');
+        qrBox.innerHTML = '';
+        const pairUrl = getPairUrl(hostRoomId);
+        if (typeof QRCode !== 'undefined' && pairUrl && !pairUrl.startsWith('about:') && !pairUrl.startsWith('blob:')) {
+          new QRCode(qrBox, { text: pairUrl, width: 176, height: 176 });
+        } else {
+          qrBox.innerHTML = '<div class="text-xs text-slate-500 p-3 font-medium">Hãy đưa web lên Cloudflare Pages / GitHub Pages để tạo QR thật cho điện thoại quét.</div>';
+        }
+        hostPeer = new Peer(hostRoomId);
+        hostPeer.on('open', () => updateHostPairUI(activePhoneConns.length));
+        hostPeer.on('connection', (conn) => {
+          activePhoneConns.push(conn);
+          updateHostPairUI(activePhoneConns.length);
+          showToast('Điện thoại đã kết nối làm súng quét!', 'success');
+          conn.on('data', (payload) => {
+            if (payload && payload.type === 'barcode' && payload.code) handleScannedCode(payload.code);
+          });
+          conn.on('close', () => {
+            activePhoneConns = activePhoneConns.filter(c => c !== conn);
+            updateHostPairUI(activePhoneConns.length);
+          });
+        });
+        hostPeer.on('disconnected', () => { try { hostPeer.reconnect(); } catch (e) {} });
+        hostPeer.on('error', () => updateHostPairUI(activePhoneConns.length));
+      }
+
+      async function applyMobileVideoZoom() {
+        const v = document.getElementById('mobileCamVideo');
+        mobileHwZoomActive = false;
+        if (mobileStream) {
+          const track = mobileStream.getVideoTracks()[0];
+          if (track && track.getCapabilities && track.applyConstraints) {
+            try {
+              const caps = track.getCapabilities();
+              if (caps.zoom && typeof caps.zoom.min === 'number' && typeof caps.zoom.max === 'number') {
+                const targetHw = Math.min(caps.zoom.max, Math.max(caps.zoom.min, mobileZoom));
+                await track.applyConstraints({ advanced: [{ zoom: targetHw }] });
+                mobileHwZoomActive = true;
+                if (v) v.style.transform = `scale(${Math.max(1, mobileZoom / targetHw).toFixed(2)})`;
+                return;
+              }
+            } catch (e) {}
+          }
+        }
+        if (v) v.style.transform = `scale(${mobileZoom})`;
+      }
+
+      async function toggleMobileTorch() {
+        if (!mobileStream) return;
+        const track = mobileStream.getVideoTracks()[0];
+        const btn = document.getElementById('mobileTorchBtn');
+        try {
+          const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+          if (!caps.torch) {
+            document.getElementById('mobileLastSentText').textContent = 'Trình duyệt trên máy này chưa hỗ trợ đèn Flash qua web.';
+            return;
+          }
+          mobileTorchOn = !mobileTorchOn;
+          await track.applyConstraints({ advanced: [{ torch: mobileTorchOn }] });
+          btn.className = mobileTorchOn
+            ? 'px-2.5 py-1.5 rounded-lg bg-amber-400 text-slate-900 font-extrabold'
+            : 'px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-amber-300 font-bold';
+        } catch (e) {
+          document.getElementById('mobileLastSentText').textContent = 'Không bật được đèn Flash.';
+        }
+      }
+
+      async function startMobileBackCamera() {
+        const video = document.getElementById('mobileCamVideo');
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+        try {
+          if (mobileLoopTimer) clearTimeout(mobileLoopTimer);
+          if (mobileStream) mobileStream.getTracks().forEach(t => t.stop());
+          mobileStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+            audio: false
+          });
+          const track = mobileStream.getVideoTracks()[0];
+          if (track && track.getCapabilities && track.applyConstraints) {
+            try {
+              const caps = track.getCapabilities();
+              if (caps.focusMode && caps.focusMode.includes('continuous')) {
+                await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+              }
+            } catch (e) {}
+          }
+          video.srcObject = mobileStream;
+          await video.play();
+          applyMobileVideoZoom();
+          runMobileScanLoop();
+        } catch (e) {
+          document.getElementById('mobileLastSentText').textContent = 'Không bật được camera sau — hãy cấp quyền Camera!';
+        }
+      }
+
+      function sendBarcodeToLaptop(code) {
+        const clean = String(code || '').trim();
+        if (!clean) return;
+        const now = Date.now();
+        if (mobileLastSent.code === clean && now - mobileLastSent.time < 1600) return;
+        mobileLastSent = { code: clean, time: now };
+        playBeep('scan');
+        const flash = document.getElementById('mobileScanFlash');
+        flash.classList.remove('opacity-0');
+        setTimeout(() => flash.classList.add('opacity-0'), 160);
+        if (mobileConn && mobileConn.open) {
+          mobileConn.send({ type: 'barcode', code: clean });
+          document.getElementById('mobileLastSentText').textContent = `Đã bắn sang laptop: ${clean}`;
+        } else {
+          document.getElementById('mobileLastSentText').textContent = `Chưa nối được laptop (mã: ${clean})`;
+        }
+      }
+
+      async function runMobileScanLoop() {
+        const overlay = document.getElementById('mobileScannerMode');
+        if (overlay.classList.contains('hidden')) return;
+        const video = document.getElementById('mobileCamVideo');
+        if (!document.hidden && video && video.readyState >= 2 && video.videoWidth && !mobileDecoding) {
+          mobileDecoding = true;
+          try {
+            mobileFrameCount += 1;
+            const vw = video.videoWidth;
+            const vh = video.videoHeight;
+            const effZoom = mobileHwZoomActive ? 1 : mobileZoom;
+            const cropW = Math.max(260, Math.floor((vw * 0.80) / effZoom));
+            const cropH = Math.max(130, Math.floor((vh * 0.40) / effZoom));
+            const sx = Math.max(0, Math.floor((vw - cropW) / 2));
+            const sy = Math.max(0, Math.floor((vh - cropH) / 2));
+            mobileCanvas.width = Math.min(860, Math.max(540, cropW));
+            mobileCanvas.height = Math.round((cropH / cropW) * mobileCanvas.width);
+            mobileCtx.filter = (mobileFrameCount % 2 === 0) ? 'grayscale(1) contrast(1.65) brightness(1.05)' : 'none';
+            mobileCtx.drawImage(video, sx, sy, cropW, cropH, 0, 0, mobileCanvas.width, mobileCanvas.height);
+            mobileCtx.filter = 'none';
+
+            let hit = null;
+            const mDet = getFastDetector();
+            if (mDet) {
+              try {
+                const res = await mDet.detect(mobileCanvas);
+                if (res && res[0] && res[0].rawValue) hit = { code: res[0].rawValue, error: 0, engine: 'zbar' };
+              } catch (e) {}
+            }
+            if (!hit && (!mDet || mobileFrameCount % 5 === 0)) {
+              hit = await decodeWithQuagga(mobileCanvas.toDataURL('image/jpeg', 0.84), (mobileFrameCount % 10 === 0) ? 'large' : 'medium');
+            }
+            if (hit && hit.code && hit.error <= 0.25 && isValidRetailBarcode(hit.code)) {
+              if (hit.engine === 'zbar') {
+                mobilePending = { code: '', count: 0, time: 0 };
+                sendBarcodeToLaptop(hit.code);
+              } else {
+                const nowM = Date.now();
+                if (mobilePending.code === hit.code && nowM - mobilePending.time < 1400) {
+                  mobilePending.count += 1;
+                  mobilePending.time = nowM;
+                } else {
+                  mobilePending = { code: hit.code, count: 1, time: nowM };
+                }
+                if (mobilePending.count >= 2) {
+                  mobilePending = { code: '', count: 0, time: 0 };
+                  sendBarcodeToLaptop(hit.code);
+                }
+              }
+            }
+          } catch (e) {}
+          finally { mobileDecoding = false; }
+        }
+        mobileLoopTimer = setTimeout(runMobileScanLoop, 45);
+      }
+
+      function connectMobileToLaptop() {
+        const statusEl = document.getElementById('mobileConnStatus');
+        if (!mobileRoomId || typeof Peer === 'undefined') return;
+        if (!mobilePeer || mobilePeer.destroyed) {
+          mobilePeer = new Peer();
+          mobilePeer.on('open', () => connectMobileToLaptop());
+          mobilePeer.on('disconnected', () => { try { mobilePeer.reconnect(); } catch (e) {} });
+          return;
+        }
+        if (!mobilePeer.open || (mobileConn && mobileConn.open) || mobileConnecting) return;
+        mobileConnecting = true;
+        try {
+          mobileConn = mobilePeer.connect(mobileRoomId);
+          setTimeout(() => { mobileConnecting = false; }, 3000);
+          mobileConn.on('open', () => {
+            mobileConnecting = false;
+            statusEl.textContent = `Đã nối laptop (${mobileRoomId})`;
+            statusEl.className = 'text-xs font-semibold text-emerald-400';
+          });
+          mobileConn.on('close', () => {
+            mobileConnecting = false;
+            statusEl.textContent = 'Mất kết nối — đang tự nối lại...';
+            statusEl.className = 'text-xs font-semibold text-amber-400';
+          });
+        } catch (e) { mobileConnecting = false; }
+      }
+
+      function enterMobileScannerMode(targetRoomId) {
+        mobileRoomId = targetRoomId;
+        document.getElementById('authScreen').classList.add('hidden');
+        document.getElementById('mobileScannerMode').classList.remove('hidden');
+        document.getElementById('mobileScannerMode').classList.add('flex');
+        connectMobileToLaptop();
+        if (mobileReconnectTimer) clearInterval(mobileReconnectTimer);
+        mobileReconnectTimer = setInterval(() => {
+          if (!document.getElementById('mobileScannerMode').classList.contains('hidden')) connectMobileToLaptop();
+        }, 2500);
+        startMobileBackCamera();
+      }
+
+      // ---------- CHECKOUT ----------
+      function completeCheckout() {
+        if (cart.length === 0) {
+          showToast('Giỏ hàng đang trống!', 'warn');
+          return;
+        }
+        const subtotal = getCartSubtotal();
+        const discount = getCartDiscount();
+        const total = Math.max(0, subtotal - discount);
+        const now = new Date();
+        const order = {
+          id: 'ord_' + Date.now(),
+          dateKey: getTodayKey(),
+          timeStr: now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + ' ' + now.toLocaleDateString('vi-VN'),
+          items: cart.map(i => ({ ...i })),
+          subtotal,
+          discount,
+          discountNote: discount > 0 ? (discountNote || (discountType === 'pct' ? `Giảm ${discountValue}%` : 'Bớt khách quen')) : '',
+          total,
+          paid: customerPaid
+        };
+        history.unshift(order);
+        saveStoreData(['history']);
+
+        cart = [];
+        customerPaid = 0;
+        resetDiscount();
+        document.getElementById('customerPaidInput').value = '';
+        playBeep('checkout');
+        renderCart();
+        renderHeaderStats();
+        renderHistory();
+        showToast(discount > 0 ? `Đã thu ${formatVND(total)} (đã bớt ${formatVND(discount)})!` : `Đã thanh toán ${formatVND(total)}!`, 'success');
+      }
+
+      // ---------- MODALS ----------
+      function openProductModal(opts) {
+        const o = opts || {};
+        document.getElementById('pmOriginalId').value = o.id || '';
+        document.getElementById('pmAddToCartAfter').value = o.addToCartAfter ? '1' : '0';
+        document.getElementById('pmType').value = o.type || 'barcode';
+        document.getElementById('pmBarcode').value = o.barcode || '';
+        document.getElementById('pmName').value = o.name || '';
+        document.getElementById('pmPrice').value = o.price != null ? o.price : '';
+        document.getElementById('productModalTitle').textContent = o.id
+          ? 'Sửa thông tin sản phẩm'
+          : (o.addToCartAfter ? 'Mã vạch mới — Thêm nhanh' : 'Thêm sản phẩm mới');
+        document.getElementById('pmSubmitBtn').textContent = o.addToCartAfter ? 'Lưu & Thêm vào giỏ' : 'Lưu sản phẩm';
+        document.getElementById('pmBarcodeField').classList.toggle('hidden', document.getElementById('pmType').value !== 'barcode');
+        openModal('productModal');
+        setTimeout(() => document.getElementById('pmName').focus(), 60);
+      }
+
+      function openVietQr(customAmount, debtCtx) {
+        const isDebt = Boolean(debtCtx);
+        const total = isDebt ? Math.max(0, Number(customAmount) || 0) : getCartTotal();
+        activeQrDebtContext = isDebt ? debtCtx : null;
+
+        if (total <= 0) {
+          showToast(isDebt ? 'Nhập số tiền thu nợ lớn hơn 0!' : 'Chưa có món nào trong giỏ hàng để tạo mã QR!', 'warn');
+          return;
+        }
+        if (!settings.bankId || !settings.bankAcc) {
+          showToast('Hãy nhập Mã ngân hàng & Số tài khoản trong mục Cài đặt trước nhé!', 'warn');
+          openSettingsModal();
+          return;
+        }
+        const rawNote = (settings.bankNote || '').trim() || (isDebt ? `Tra no ${settings.shopName || 'Tap Hoa'}` : `Thanh toan ${settings.shopName || 'Tap Hoa'}`);
+        const addInfo = encodeURIComponent(rawNote);
+        const accName = encodeURIComponent(settings.bankName || '');
+        document.getElementById('qrImage').src = `https://img.vietqr.io/image/${encodeURIComponent(settings.bankId)}-${encodeURIComponent(settings.bankAcc)}-compact2.png?amount=${Math.round(total)}&addInfo=${addInfo}&accountName=${accName}`;
+        document.getElementById('qrAmountText').textContent = formatVND(total);
+        document.getElementById('qrAccountText').textContent = `${settings.bankId.toUpperCase()} • ${settings.bankAcc}${settings.bankName ? ' • ' + settings.bankName.toUpperCase() : ''}`;
+        const qrNoteEl = document.getElementById('qrNoteText');
+        qrNoteEl.textContent = `Nội dung: ${rawNote}`;
+        qrNoteEl.classList.remove('hidden');
+        openModal('qrModal');
+      }
+
+      // ---------- SỔ NỢ LOGIC ----------
+      function renderDebts() {
+        const totalDebt = debts.reduce((s, c) => s + Math.max(0, Number(c.balance) || 0), 0);
+        const activeCount = debts.filter(c => (Number(c.balance) || 0) > 0).length;
+        document.getElementById('statTotalDebt').textContent = formatVND(totalDebt);
+        document.getElementById('statDebtCustomers').textContent = activeCount;
+
+        const q = (document.getElementById('debtSearchInput').value || '').trim().toLowerCase();
+        const onlyActive = document.getElementById('debtOnlyActiveToggle').checked;
+        const list = debts
+          .filter(c => (!onlyActive || (Number(c.balance) || 0) > 0))
+          .filter(c => !q || c.name.toLowerCase().includes(q) || (c.phone && c.phone.includes(q)))
+          .sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0));
+
+        const container = document.getElementById('debtCustomersList');
+        if (list.length === 0) {
+          container.innerHTML = `<div class="py-10 text-center text-sm text-slate-400 font-medium">${onlyActive ? 'Không có khách nào đang còn nợ 🎉' : 'Chưa có dữ liệu sổ nợ.'}</div>`;
+          return;
+        }
+
+        container.innerHTML = list.map(c => {
+          const isOpen = expandedDebtIds.has(c.id);
+          const bal = Math.max(0, Number(c.balance) || 0);
+          const entries = Array.isArray(c.entries) ? c.entries : [];
+          return `
+            <div class="rounded-2xl border ${bal > 0 ? 'border-amber-200 bg-amber-50/20' : 'border-slate-200 bg-slate-50/40'} overflow-hidden">
+              <div class="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <button type="button" data-debt-toggle="${escapeHtml(c.id)}" class="text-left flex-1 min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="font-extrabold text-base text-slate-900 truncate">${escapeHtml(c.name)}</span>
+                    ${c.phone ? `<span class="text-xs font-mono text-slate-500">${escapeHtml(c.phone)}</span>` : ''}
+                  </div>
+                  <p class="text-xs text-slate-500 mt-0.5">${entries.length} giao dịch • Bấm để xem chi tiết</p>
+                </button>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                  <span class="font-extrabold text-lg ${bal > 0 ? 'text-rose-600' : 'text-emerald-600'} mr-1">
+                    ${bal > 0 ? formatVND(bal) : 'Đã trả hết'}
+                  </span>
+                  ${bal > 0 ? `
+                    <button type="button" data-debt-pay="${escapeHtml(c.id)}" class="tap-btn px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">
+                      Trả nợ
+                    </button>
+                  ` : ''}
+                  <button type="button" data-debt-del="${escapeHtml(c.id)}" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs">
+                    Xóa
+                  </button>
+                </div>
+              </div>
+              ${isOpen ? `
+                <div class="border-t border-slate-200/80 bg-white px-4 py-2.5 divide-y divide-slate-100 text-xs">
+                  ${entries.length === 0 ? '<p class="py-2 text-slate-400">Chưa có giao dịch.</p>' : entries.slice(0, 30).map(ev => `
+                    <div class="py-2 flex items-start justify-between gap-3">
+                      <div class="min-w-0">
+                        <span class="font-bold ${ev.type === 'pay' ? 'text-emerald-700' : 'text-rose-700'}">
+                          ${ev.type === 'pay' ? 'Trả nợ' : 'Ghi nợ'}
+                        </span>
+                        <span class="text-slate-400 ml-1.5">${escapeHtml(ev.timeStr)}</span>
+                        ${ev.note ? `<p class="text-slate-600 mt-0.5 break-words">${escapeHtml(ev.note)}</p>` : ''}
+                      </div>
+                      <span class="font-extrabold whitespace-nowrap ${ev.type === 'pay' ? 'text-emerald-700' : 'text-rose-600'}">
+                        ${ev.type === 'pay' ? '−' : '+'}${formatVND(ev.amount)}
+                      </span>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('');
+      }
+
+      function openDebtAddModal(fromCart) {
+        if (fromCart && cart.length === 0) {
+          showToast('Giỏ hàng đang trống!', 'warn');
+          return;
+        }
+        document.getElementById('debtFromCartFlag').value = fromCart ? '1' : '0';
+        document.getElementById('debtCustName').value = '';
+        document.getElementById('debtCustPhone').value = '';
+        if (fromCart) {
+          const total = getCartTotal();
+          const disc = getCartDiscount();
+          document.getElementById('debtAmountInput').value = total;
+          const summary = cart.map(i => `${i.name} ×${i.qty}`).join(', ');
+          document.getElementById('debtNoteInput').value = disc > 0 ? `${summary} (đã bớt ${formatVND(disc)})` : summary;
+        } else {
+          document.getElementById('debtAmountInput').value = '';
+          document.getElementById('debtNoteInput').value = '';
+        }
+
+        const pickBox = document.getElementById('debtQuickPickBox');
+        const pickList = document.getElementById('debtQuickPickList');
+        if (debts.length > 0) {
+          pickBox.classList.remove('hidden');
+          pickList.innerHTML = debts.slice(0, 8).map(c => `
+            <button type="button" data-pick-debt-id="${escapeHtml(c.id)}" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-800 font-bold text-xs">
+              ${escapeHtml(c.name)}
+            </button>
+          `).join('');
+        } else {
+          pickBox.classList.add('hidden');
+        }
+        openModal('debtAddModal');
+        setTimeout(() => document.getElementById('debtCustName').focus(), 60);
+      }
+
+      function openDebtPayModal(custId) {
+        const cust = debts.find(c => c.id === custId);
+        if (!cust || (Number(cust.balance) || 0) <= 0) return;
+        document.getElementById('payDebtCustId').value = cust.id;
+        document.getElementById('payDebtCustName').textContent = cust.name + (cust.phone ? ` (${cust.phone})` : '');
+        document.getElementById('payDebtCurrentBalance').textContent = formatVND(cust.balance);
+        document.getElementById('payDebtAmountInput').value = cust.balance;
+        document.getElementById('payDebtAmountInput').max = cust.balance;
+        document.getElementById('payDebtNoteInput').value = '';
+        updatePayRemainPreview();
+        openModal('debtPayModal');
+      }
+
+      function updatePayRemainPreview() {
+        const cust = debts.find(c => c.id === document.getElementById('payDebtCustId').value);
+        if (!cust) return;
+        const pay = Math.max(0, Number(document.getElementById('payDebtAmountInput').value) || 0);
+        const rem = Math.max(0, (Number(cust.balance) || 0) - pay);
+        document.getElementById('payDebtRemainPreview').textContent = rem === 0 ? '0đ (Hết nợ)' : formatVND(rem);
+      }
+
+      function recordDebtPayment(custId, payAmount, noteText) {
+        const cust = debts.find(c => c.id === custId);
+        if (!cust) return;
+        const bal = Math.max(0, Number(cust.balance) || 0);
+        const amt = Math.min(bal, Math.max(0, Math.round(Number(payAmount) || 0)));
+        if (amt <= 0) return;
+
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + ' ' + now.toLocaleDateString('vi-VN');
+        cust.balance = Math.max(0, bal - amt);
+        if (!Array.isArray(cust.entries)) cust.entries = [];
+        cust.entries.unshift({
+          id: 'dp_' + Date.now(),
+          type: 'pay',
+          amount: amt,
+          note: noteText || 'Trả nợ',
+          timeStr,
+          dateKey: getTodayKey()
+        });
+
+        // Also log into today's Chốt sổ so real cash collected is tracked
+        history.unshift({
+          id: 'ord_debt_' + Date.now(),
+          dateKey: getTodayKey(),
+          timeStr,
+          items: [{ id: 'debt_pay', name: `Thu nợ: ${cust.name}`, price: amt, qty: 1 }],
+          subtotal: amt,
+          discount: 0,
+          total: amt,
+          paid: amt,
+          isDebtPayment: true
+        });
+
+        saveStoreData(['debts', 'history']);
+        playBeep('checkout');
+        renderHeaderStats();
+        renderDebts();
+        renderHistory();
+        showToast(`Đã thu nợ ${formatVND(amt)} của ${cust.name}!`, 'success');
+      }
+
+      function openSettingsModal() {
+        document.getElementById('setShopName').value = settings.shopName || '';
+        document.getElementById('setBankId').value = settings.bankId || '';
+        document.getElementById('setBankAcc').value = settings.bankAcc || '';
+        document.getElementById('setBankName').value = settings.bankName || '';
+        document.getElementById('setBankNote').value = settings.bankNote || '';
+        document.getElementById('settingsAccountInfo').textContent = currentUser
+          ? `${currentUser.email} (${usingCloud ? 'Supabase Cloud' : 'Nội bộ trên máy này'})`
+          : '';
+        openModal('settingsModal');
+      }
+
+      function switchTab(tab) {
+        const views = { pos: 'viewPos', catalog: 'viewCatalog', debts: 'viewDebts', history: 'viewHistory' };
+        const btns = { pos: 'navPos', catalog: 'navCatalog', debts: 'navDebts', history: 'navHistory' };
+        Object.keys(views).forEach(k => {
+          const sec = document.getElementById(views[k]);
+          const btn = document.getElementById(btns[k]);
+          if (k === tab) {
+            sec.classList.remove('hidden');
+            if (k !== 'pos') sec.classList.add('flex');
+            btn.className = 'nav-tab px-3 sm:px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1.5 bg-white text-emerald-700 shadow-sm';
+          } else {
+            sec.classList.add('hidden');
+            sec.classList.remove('flex');
+            btn.className = 'nav-tab px-3 sm:px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-1.5 text-slate-600 hover:text-slate-900';
+          }
+        });
+        if (tab === 'catalog') renderCatalog();
+        if (tab === 'debts') renderDebts();
+        if (tab === 'history') renderHistory();
+      }
+
+      // ---------- EVENT LISTENERS: AUTH ----------
+      document.getElementById('authTabLogin').addEventListener('click', () => switchAuthTab('login'));
+      document.getElementById('authTabSignup').addEventListener('click', () => switchAuthTab('signup'));
+      document.getElementById('toggleCloudConfigBtn').addEventListener('click', () => {
+        document.getElementById('cloudConfigPanel').classList.toggle('hidden');
+      });
+
+      document.getElementById('saveCloudCfgBtn').addEventListener('click', () => {
+        const url = document.getElementById('cfgSupaUrl').value.trim();
+        const key = document.getElementById('cfgSupaKey').value.trim();
+        if (!url || !key) {
+          showToast('Vui lòng nhập đủ Project URL và Anon Key!', 'warn');
+          return;
+        }
+        safeWrite(META_KEYS.supaCfg, { url, key });
+        const ok = initSupabase();
+        if (ok) showToast('Đã kết nối Supabase Cloud!', 'success');
+        else showToast('Thông tin Supabase chưa hợp lệ.', 'error');
+      });
+
+      document.getElementById('clearCloudCfgBtn').addEventListener('click', () => {
+        safeRemove(META_KEYS.supaCfg);
+        document.getElementById('cfgSupaUrl').value = '';
+        document.getElementById('cfgSupaKey').value = '';
+        initSupabase();
+        showToast('Đã chuyển về chế độ nội bộ.', 'info');
+      });
+
+      document.getElementById('signupForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showAuthError('signupError', '');
+        const shopName = document.getElementById('signupShopName').value.trim();
+        const email = document.getElementById('signupEmail').value.trim().toLowerCase();
+        const pass = document.getElementById('signupPassword').value;
+        if (!shopName || !email || pass.length < 6) return;
+
+        if (usingCloud && supabaseClient) {
+          const { data, error } = await supabaseClient.auth.signUp({
+            email,
+            password: pass,
+            options: { data: { shop_name: shopName } }
+          });
+          if (error) {
+            showAuthError('signupError', error.message || 'Không đăng ký được.');
+            return;
+          }
+          if (data.session && data.user) {
+            await enterApp({ id: data.user.id, email: data.user.email, shopName });
+            showToast('Đăng ký thành công! Chào mừng tiệm mới.', 'success');
+          } else {
+            showToast('Đã tạo tài khoản! Hãy kiểm tra email xác nhận rồi đăng nhập.', 'success');
+            switchAuthTab('login');
+          }
+        } else {
+          const users = safeRead(META_KEYS.localUsers, []);
+          if (users.some(u => u.email === email)) {
+            showAuthError('signupError', 'Email này đã được đăng ký rồi!');
+            return;
+          }
+          const passHash = await hashPassword(pass);
+          const newUser = { id: 'local_' + Date.now(), email, shopName, passHash };
+          users.push(newUser);
+          safeWrite(META_KEYS.localUsers, users);
+          await enterApp({ id: newUser.id, email: newUser.email, shopName: newUser.shopName });
+          showToast('Đã tạo cửa hàng mới (chế độ nội bộ)!', 'success');
+        }
+      });
+
+      document.getElementById('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showAuthError('loginError', '');
+        const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+        const pass = document.getElementById('loginPassword').value;
+        if (!email || !pass) return;
+
+        if (usingCloud && supabaseClient) {
+          const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password: pass });
+          if (error) {
+            showAuthError('loginError', 'Sai email hoặc mật khẩu (hoặc chưa xác nhận email).');
+            return;
+          }
+          const metaName = (data.user.user_metadata && data.user.user_metadata.shop_name) || 'Tạp Hóa Của Tôi';
+          await enterApp({ id: data.user.id, email: data.user.email, shopName: metaName });
+        } else {
+          const users = safeRead(META_KEYS.localUsers, []);
+          const found = users.find(u => u.email === email);
+          if (!found) {
+            showAuthError('loginError', 'Chưa có tài khoản này. Hãy bấm "Đăng ký tiệm mới".');
+            return;
+          }
+          const passHash = await hashPassword(pass);
+          if (found.passHash !== passHash) {
+            showAuthError('loginError', 'Mật khẩu không đúng!');
+            return;
+          }
+          await enterApp({ id: found.id, email: found.email, shopName: found.shopName });
+        }
+      });
+
+      // ---------- EVENT LISTENERS: APP ----------
+      document.getElementById('navPos').addEventListener('click', () => switchTab('pos'));
+      document.getElementById('navCatalog').addEventListener('click', () => switchTab('catalog'));
+      document.getElementById('navDebts').addEventListener('click', () => switchTab('debts'));
+      document.getElementById('navHistory').addEventListener('click', () => switchTab('history'));
+      document.getElementById('openSettingsBtn').addEventListener('click', openSettingsModal);
+      document.getElementById('logoutBtn').addEventListener('click', logoutUser);
+      document.getElementById('settingsLogoutBtn').addEventListener('click', () => { closeModal('settingsModal'); logoutUser(); });
+
+      document.getElementById('toggleMirrorBtn').addEventListener('click', () => {
+        settings.mirrorCamera = !settings.mirrorCamera;
+        saveStoreData(['settings']);
+        renderHeaderStats();
+      });
+
+      document.getElementById('toggleSoundBtn').addEventListener('click', () => {
+        settings.soundEnabled = !settings.soundEnabled;
+        saveStoreData(['settings']);
+        renderHeaderStats();
+        if (settings.soundEnabled) playBeep('scan');
+      });
+
+      document.getElementById('toggleCameraBtn').addEventListener('click', () => {
+        if (cameraRunning) stopCamera();
+        else startCamera();
+      });
+
+      document.getElementById('cameraSelect').addEventListener('change', async (e) => {
+        if (cameraRunning && e.target.value) {
+          await stopCamera();
+          await startCamera(e.target.value);
+        }
+      });
+
+      document.querySelectorAll('.zoom-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          cameraZoom = Number(btn.dataset.zoom) || 1;
+          document.querySelectorAll('.zoom-btn').forEach(b => {
+            b.className = Number(b.dataset.zoom) === cameraZoom
+              ? 'zoom-btn px-2 py-0.5 rounded text-xs font-bold bg-emerald-600 text-white'
+              : 'zoom-btn px-2 py-0.5 rounded text-xs font-bold bg-slate-100 text-slate-700';
+          });
+          applyVideoTransform();
+        });
+      });
+
+      document.getElementById('scanImageFileInput').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          const hit = await decodeWithQuagga(reader.result, 'large');
+          if (hit && hit.code) {
+            lastScannedCode = '';
+            handleScannedCode(hit.code);
+          } else {
+            showToast('Không đọc được mã vạch từ ảnh này.', 'error');
+          }
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
+      });
+
+      // Discount & Rounding listeners
+      document.getElementById('round10kBtn').addEventListener('click', () => {
+        const sub = getCartSubtotal();
+        if (sub <= 0) return;
+        let rem = sub % 10000;
+        if (rem === 0) {
+          showToast('Tổng tiền đã tròn chục rồi!', 'info');
+          return;
+        }
+        discountType = 'vnd';
+        discountValue = rem;
+        discountNote = 'Làm tròn chục (bớt tiền lẻ):';
+        document.getElementById('customDiscountInput').value = rem;
+        updateDiscountTypeButtons();
+        renderCart();
+        showToast(`Đã bớt ${formatVND(rem)} cho tròn chục!`, 'success');
+      });
+
+      document.getElementById('round5kBtn').addEventListener('click', () => {
+        const sub = getCartSubtotal();
+        if (sub <= 0) return;
+        const rem = sub % 5000;
+        if (rem === 0) {
+          showToast('Tổng tiền đã tròn 5k rồi!', 'info');
+          return;
+        }
+        discountType = 'vnd';
+        discountValue = rem;
+        discountNote = 'Làm tròn 5k (bớt tiền lẻ):';
+        document.getElementById('customDiscountInput').value = rem;
+        updateDiscountTypeButtons();
+        renderCart();
+        showToast(`Đã bớt ${formatVND(rem)} cho tròn 5k!`, 'success');
+      });
+
+      document.querySelectorAll('.quick-disc-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const amt = Number(btn.dataset.discVal) || 0;
+          discountType = 'vnd';
+          discountValue = amt;
+          discountNote = `Bớt khách quen (-${amt / 1000}k):`;
+          document.getElementById('customDiscountInput').value = amt;
+          updateDiscountTypeButtons();
+          renderCart();
+        });
+      });
+
+      document.getElementById('customDiscountInput').addEventListener('input', (e) => {
+        discountValue = Math.max(0, Number(e.target.value) || 0);
+        discountNote = discountType === 'pct' ? `Khuyến mãi (-${discountValue}%):` : 'Giảm giá:';
+        renderCart();
+      });
+
+      document.getElementById('discTypeVnd').addEventListener('click', () => {
+        discountType = 'vnd';
+        discountNote = 'Giảm giá:';
+        updateDiscountTypeButtons();
+        renderCart();
+      });
+
+      document.getElementById('discTypePct').addEventListener('click', () => {
+        discountType = 'pct';
+        discountNote = discountValue > 0 ? `Khuyến mãi (-${discountValue}%):` : '';
+        updateDiscountTypeButtons();
+        renderCart();
+      });
+
+      document.getElementById('clearDiscountBtn').addEventListener('click', () => {
+        resetDiscount();
+        renderCart();
+      });
+
+      // Barcode input & search suggestions
+      const barcodeInput = document.getElementById('barcodeInput');
+      const suggestionsEl = document.getElementById('searchSuggestions');
+
+      barcodeInput.addEventListener('input', () => {
+        const q = barcodeInput.value.trim().toLowerCase();
+        if (!q || /^\d{6,}$/.test(q)) { suggestionsEl.classList.add('hidden'); return; }
+        const matches = products.filter(p => p.name.toLowerCase().includes(q) || (p.barcode && p.barcode.includes(q))).slice(0, 6);
+        if (matches.length === 0) { suggestionsEl.classList.add('hidden'); return; }
+        suggestionsEl.innerHTML = matches.map(m => `
+          <button type="button" data-suggest-id="${escapeHtml(m.id)}" class="w-full px-3.5 py-2.5 text-left hover:bg-emerald-50 flex items-center justify-between gap-2">
+            <div>
+              <p class="font-bold text-sm text-slate-900">${escapeHtml(m.name)}</p>
+              <p class="text-xs text-slate-400 font-mono">${escapeHtml(m.barcode || 'Hàng không mã vạch')}</p>
+            </div>
+            <span class="font-extrabold text-sm text-emerald-700">${formatVND(m.price)}</span>
+          </button>
+        `).join('');
+        suggestionsEl.classList.remove('hidden');
+      });
+
+      suggestionsEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-suggest-id]');
+        if (!btn) return;
+        const p = products.find(x => x.id === btn.dataset.suggestId);
+        if (p) { addToCart(p); barcodeInput.value = ''; suggestionsEl.classList.add('hidden'); barcodeInput.focus(); }
+      });
+
+      document.getElementById('barcodeForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = barcodeInput.value.trim();
+        if (!val) return;
+        suggestionsEl.classList.add('hidden');
+        const exact = products.find(p => p.barcode === val || p.name.toLowerCase() === val.toLowerCase());
+        if (exact) { addToCart(exact); barcodeInput.value = ''; return; }
+        if (/^\d{4,}$/.test(val)) { lastScannedCode = ''; handleScannedCode(val); barcodeInput.value = ''; return; }
+        const partial = products.find(p => p.name.toLowerCase().includes(val.toLowerCase()));
+        if (partial) { addToCart(partial); barcodeInput.value = ''; }
+        else { openProductModal({ name: val, type: 'quick', addToCartAfter: true }); barcodeInput.value = ''; }
+      });
+
+      // Global USB Barcode Scanner listener (KAW-K136Q)
+      let usbBuffer = '';
+      let usbTimer = null;
+      document.addEventListener('keydown', (e) => {
+        if (!currentUser) return;
+        const tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (e.key === 'Enter' && usbBuffer.length >= 4) {
+          const code = usbBuffer;
+          usbBuffer = '';
+          handleScannedCode(code);
+          return;
+        }
+        if (/^[0-9a-zA-Z]$/.test(e.key)) {
+          usbBuffer += e.key;
+          clearTimeout(usbTimer);
+          usbTimer = setTimeout(() => { usbBuffer = ''; }, 150);
+        }
+      });
+
+      document.querySelectorAll('.demo-scan-btn').forEach(btn => {
+        btn.addEventListener('click', () => { lastScannedCode = ''; handleScannedCode(btn.dataset.demoCode); });
+      });
+
+      document.getElementById('quickItemsGrid').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-quick-id]');
+        if (!btn) return;
+        const p = products.find(x => x.id === btn.dataset.quickId);
+        if (p) addToCart(p);
+      });
+
+      document.getElementById('openAddQuickItemBtn').addEventListener('click', () => openProductModal({ type: 'quick' }));
+
+      document.getElementById('cartList').addEventListener('click', (e) => {
+        const inc = e.target.closest('[data-cart-inc]');
+        const dec = e.target.closest('[data-cart-dec]');
+        const del = e.target.closest('[data-cart-del]');
+        if (inc) {
+          const item = cart.find(i => i.id === inc.dataset.cartInc);
+          if (item) { item.qty += 1; renderCart(); }
+        } else if (dec) {
+          const item = cart.find(i => i.id === dec.dataset.cartDec);
+          if (item) { item.qty -= 1; if (item.qty <= 0) cart = cart.filter(i => i.id !== item.id); renderCart(); }
+        } else if (del) {
+          cart = cart.filter(i => i.id !== del.dataset.cartDel);
+          renderCart();
+        }
+      });
+
+      document.getElementById('clearCartBtn').addEventListener('click', () => {
+        if (cart.length === 0) return;
+        openConfirm('Xóa giỏ hàng?', 'Toàn bộ các món đang chọn trong giỏ sẽ bị xóa.', () => {
+          cart = [];
+          customerPaid = 0;
+          resetDiscount();
+          document.getElementById('customerPaidInput').value = '';
+          renderCart();
+        });
+      });
+
+      const paidInput = document.getElementById('customerPaidInput');
+      paidInput.addEventListener('input', () => {
+        const digits = paidInput.value.replace(/[^\d]/g, '');
+        customerPaid = Number(digits) || 0;
+        paidInput.value = customerPaid > 0 ? customerPaid.toLocaleString('vi-VN') : '';
+        renderChange();
+      });
+
+      document.getElementById('exactCashBtn').addEventListener('click', () => {
+        customerPaid = getCartTotal();
+        paidInput.value = customerPaid > 0 ? customerPaid.toLocaleString('vi-VN') : '';
+        renderChange();
+      });
+
+      document.querySelectorAll('.cash-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          customerPaid = Number(btn.dataset.cash) || 0;
+          paidInput.value = customerPaid.toLocaleString('vi-VN');
+          renderChange();
+        });
+      });
+
+      document.getElementById('showQrBtn').addEventListener('click', () => openVietQr());
+      document.getElementById('recordDebtBtn').addEventListener('click', () => openDebtAddModal(true));
+      document.getElementById('checkoutBtn').addEventListener('click', completeCheckout);
+      document.getElementById('qrConfirmPaidBtn').addEventListener('click', () => {
+        const debtCtx = activeQrDebtContext;
+        activeQrDebtContext = null;
+        closeModal('qrModal');
+        if (debtCtx) {
+          recordDebtPayment(debtCtx.custId, debtCtx.amount, debtCtx.note || 'Chuyển khoản VietQR');
+        } else {
+          customerPaid = getCartTotal();
+          completeCheckout();
+        }
+      });
+
+      // Product Modal
+      document.getElementById('pmType').addEventListener('change', () => {
+        document.getElementById('pmBarcodeField').classList.toggle('hidden', document.getElementById('pmType').value !== 'barcode');
+      });
+      document.getElementById('addProductManualBtn').addEventListener('click', () => openProductModal({ type: 'barcode' }));
+
+      document.getElementById('productModalForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const origId = document.getElementById('pmOriginalId').value;
+        const addAfter = document.getElementById('pmAddToCartAfter').value === '1';
+        const type = document.getElementById('pmType').value;
+        const barcode = type === 'barcode' ? document.getElementById('pmBarcode').value.trim() : '';
+        const name = document.getElementById('pmName').value.trim();
+        const price = Math.max(0, Number(document.getElementById('pmPrice').value) || 0);
+        if (!name) return;
+        if (type === 'barcode' && !barcode) { showToast('Vui lòng nhập mã vạch!', 'warn'); return; }
+
+        let savedProd = null;
+        if (origId) {
+          const idx = products.findIndex(p => p.id === origId);
+          if (idx !== -1) { products[idx] = { id: origId, barcode, name, price, type }; savedProd = products[idx]; }
+        } else {
+          const newId = type === 'barcode' ? barcode : ('quick_' + Date.now());
+          const dupIdx = products.findIndex(p => p.id === newId || (barcode && p.barcode === barcode));
+          savedProd = { id: newId, barcode, name, price, type };
+          if (dupIdx !== -1) products[dupIdx] = savedProd;
+          else products.unshift(savedProd);
+        }
+        saveStoreData(['products']);
+        closeModal('productModal');
+        renderQuickItems();
+        renderCatalog();
+        showToast(`Đã lưu "${name}" (${formatVND(price)})`, 'success');
+        if (addAfter && savedProd) addToCart(savedProd);
+      });
+
+      document.getElementById('catalogSearchInput').addEventListener('input', renderCatalog);
+      document.getElementById('catalogTableBody').addEventListener('click', (e) => {
+        const editBtn = e.target.closest('[data-edit-prod]');
+        const delBtn = e.target.closest('[data-del-prod]');
+        if (editBtn) {
+          const p = products.find(x => x.id === editBtn.dataset.editProd);
+          if (p) openProductModal(p);
+        } else if (delBtn) {
+          const p = products.find(x => x.id === delBtn.dataset.delProd);
+          if (!p) return;
+          openConfirm('Xóa sản phẩm?', `Bạn có chắc muốn xóa "${p.name}" khỏi kho hàng?`, () => {
+            products = products.filter(x => x.id !== p.id);
+            saveStoreData(['products']);
+            renderQuickItems();
+            renderCatalog();
+            showToast('Đã xóa sản phẩm.', 'info');
+          });
+        }
+      });
+
+      // Backup & Restore JSON
+      document.getElementById('exportDataBtn').addEventListener('click', () => {
+        const payload = { exportedAt: new Date().toISOString(), shopName: settings.shopName, products, history, debts };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `taphoa-backup-${getTodayKey()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Đã tải file sao lưu JSON!', 'success');
+      });
+
+      document.getElementById('importDataInput').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(reader.result);
+            if (Array.isArray(parsed.products)) products = parsed.products;
+            if (Array.isArray(parsed.history)) history = parsed.history;
+            if (Array.isArray(parsed.debts)) debts = parsed.debts;
+            saveStoreData(['products', 'history', 'debts']);
+            renderDebts();
+            renderQuickItems(); renderCatalog(); renderHistory(); renderHeaderStats();
+            showToast('Đã khôi phục dữ liệu thành công!', 'success');
+          } catch (err) { showToast('File sao lưu không hợp lệ!', 'error'); }
+          e.target.value = '';
+        };
+        reader.readAsText(file);
+      });
+
+      // Settings form
+      document.getElementById('settingsForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        settings.shopName = document.getElementById('setShopName').value.trim() || 'Tạp Hóa Nhà Mình';
+        settings.bankId = document.getElementById('setBankId').value.trim().toUpperCase();
+        settings.bankAcc = document.getElementById('setBankAcc').value.trim();
+        settings.bankName = document.getElementById('setBankName').value.trim().toUpperCase();
+        settings.bankNote = document.getElementById('setBankNote').value.trim();
+        saveStoreData(['settings']);
+        renderHeaderStats();
+        closeModal('settingsModal');
+        showToast('Đã lưu cài đặt cửa hàng!', 'success');
+      });
+
+      document.getElementById('clearHistoryBtn').addEventListener('click', () => {
+        if (history.length === 0) return;
+        openConfirm('Xóa toàn bộ lịch sử đơn?', 'Hành động này sẽ xóa danh sách đơn của cửa hàng này.', () => {
+          history = [];
+          saveStoreData(['history']);
+          renderHistory();
+          renderHeaderStats();
+          showToast('Đã xóa lịch sử đơn hàng.', 'info');
+        });
+      });
+
+      // Phone Pair & Mobile Gun Mode listeners
+      document.getElementById('openPhonePairBtn').addEventListener('click', () => { openModal('phonePairModal'); initHostPeer(); });
+      document.getElementById('copyPairLinkBtn').addEventListener('click', () => {
+        const url = getPairUrl(hostRoomId);
+        if (!url || url.startsWith('about:') || url.startsWith('blob:')) { showToast('Hãy đưa web lên HTTPS để có link thật gửi ĐT.', 'warn'); return; }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url).then(() => showToast('Đã copy link kết nối!', 'success'));
+        } else {
+          const inp = document.createElement('input'); inp.value = url; document.body.appendChild(inp); inp.select(); document.execCommand('copy'); inp.remove();
+          showToast('Đã copy link kết nối!', 'success');
+        }
+      });
+
+      document.querySelectorAll('.mzoom-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          mobileZoom = Number(btn.dataset.mzoom) || 1;
+          document.querySelectorAll('.mzoom-btn').forEach(b => {
+            b.className = Number(b.dataset.mzoom) === mobileZoom
+              ? 'mzoom-btn px-2 py-1 rounded text-xs font-bold bg-emerald-600 text-white'
+              : 'mzoom-btn px-2 py-1 rounded text-xs font-bold text-slate-300';
+          });
+          applyMobileVideoZoom();
+        });
+      });
+      document.getElementById('mobileTorchBtn').addEventListener('click', toggleMobileTorch);
+      document.getElementById('mobileStartCamBtn').addEventListener('click', startMobileBackCamera);
+      document.getElementById('mobileManualForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const v = document.getElementById('mobileManualInput').value.trim();
+        if (v) { sendBarcodeToLaptop(v); document.getElementById('mobileManualInput').value = ''; }
+      });
+      document.getElementById('exitMobileModeBtn').addEventListener('click', () => {
+        if (mobileLoopTimer) clearTimeout(mobileLoopTimer);
+        if (mobileReconnectTimer) clearInterval(mobileReconnectTimer);
+        if (mobileStream) mobileStream.getTracks().forEach(t => t.stop());
+        if (mobilePeer) mobilePeer.destroy();
+        document.getElementById('mobileScannerMode').classList.add('hidden');
+        document.getElementById('mobileScannerMode').classList.remove('flex');
+        if (!currentUser) document.getElementById('authScreen').classList.remove('hidden');
+      });
+
+      // Generic modal close & confirm
+      document.querySelectorAll('[data-close-modal]').forEach(btn => {
+        btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+      });
+      document.getElementById('confirmCancelBtn').addEventListener('click', () => { confirmCallback = null; closeModal('confirmModal'); });
+      // Sổ nợ event listeners
+      document.getElementById('openManualDebtBtn').addEventListener('click', () => openDebtAddModal(false));
+      document.getElementById('debtSearchInput').addEventListener('input', renderDebts);
+      document.getElementById('debtOnlyActiveToggle').addEventListener('change', renderDebts);
+
+      document.getElementById('debtQuickPickList').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-pick-debt-id]');
+        if (!btn) return;
+        const cust = debts.find(c => c.id === btn.dataset.pickDebtId);
+        if (cust) {
+          document.getElementById('debtCustName').value = cust.name;
+          document.getElementById('debtCustPhone').value = cust.phone || '';
+        }
+      });
+
+      document.getElementById('debtAddForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const fromCart = document.getElementById('debtFromCartFlag').value === '1';
+        const name = document.getElementById('debtCustName').value.trim();
+        const phone = document.getElementById('debtCustPhone').value.trim();
+        const amount = Math.round(Number(document.getElementById('debtAmountInput').value) || 0);
+        const note = document.getElementById('debtNoteInput').value.trim();
+        if (!name || amount <= 0) return;
+
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + ' ' + now.toLocaleDateString('vi-VN');
+        let cust = debts.find(c => c.name.toLowerCase() === name.toLowerCase() && (!phone || !c.phone || c.phone === phone));
+        if (!cust) {
+          cust = { id: 'cust_' + Date.now(), name, phone, balance: 0, entries: [] };
+          debts.unshift(cust);
+        } else if (phone && !cust.phone) {
+          cust.phone = phone;
+        }
+        cust.balance = (Number(cust.balance) || 0) + amount;
+        if (!Array.isArray(cust.entries)) cust.entries = [];
+        cust.entries.unshift({
+          id: 'de_' + Date.now(),
+          type: 'debt',
+          amount,
+          note: note || 'Mua hàng ghi nợ',
+          timeStr,
+          dateKey: getTodayKey()
+        });
+        expandedDebtIds.add(cust.id);
+        saveStoreData(['debts']);
+
+        if (fromCart) {
+          cart = [];
+          customerPaid = 0;
+          resetDiscount();
+          document.getElementById('customerPaidInput').value = '';
+          renderCart();
+        }
+        closeModal('debtAddModal');
+        playBeep('checkout');
+        renderHeaderStats();
+        renderDebts();
+        showToast(`Đã ghi nợ ${formatVND(amount)} cho ${cust.name}!`, 'success');
+      });
+
+      document.getElementById('debtCustomersList').addEventListener('click', (e) => {
+        const tog = e.target.closest('[data-debt-toggle]');
+        const pay = e.target.closest('[data-debt-pay]');
+        const del = e.target.closest('[data-debt-del]');
+        if (tog) {
+          const id = tog.dataset.debtToggle;
+          if (expandedDebtIds.has(id)) expandedDebtIds.delete(id);
+          else expandedDebtIds.add(id);
+          renderDebts();
+        } else if (pay) {
+          openDebtPayModal(pay.dataset.debtPay);
+        } else if (del) {
+          const cust = debts.find(c => c.id === del.dataset.debtDel);
+          if (!cust) return;
+          openConfirm('Xóa khách khỏi Sổ nợ?', `Xóa toàn bộ lịch sử nợ của "${cust.name}"?`, () => {
+            debts = debts.filter(c => c.id !== cust.id);
+            expandedDebtIds.delete(cust.id);
+            saveStoreData(['debts']);
+            renderHeaderStats();
+            renderDebts();
+            showToast('Đã xóa khỏi sổ nợ.', 'info');
+          });
+        }
+      });
+
+      document.getElementById('payDebtAmountInput').addEventListener('input', updatePayRemainPreview);
+      document.getElementById('payDebtFullBtn').addEventListener('click', () => {
+        const cust = debts.find(c => c.id === document.getElementById('payDebtCustId').value);
+        if (cust) { document.getElementById('payDebtAmountInput').value = cust.balance; updatePayRemainPreview(); }
+      });
+      document.getElementById('payDebtHalfBtn').addEventListener('click', () => {
+        const cust = debts.find(c => c.id === document.getElementById('payDebtCustId').value);
+        if (cust) { document.getElementById('payDebtAmountInput').value = Math.round(cust.balance / 2); updatePayRemainPreview(); }
+      });
+      document.querySelectorAll('.pay-preset-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const cust = debts.find(c => c.id === document.getElementById('payDebtCustId').value);
+          const preset = Number(btn.dataset.payPreset) || 0;
+          if (cust) { document.getElementById('payDebtAmountInput').value = Math.min(cust.balance, preset); updatePayRemainPreview(); }
+        });
+      });
+      document.getElementById('payDebtQrBtn').addEventListener('click', () => {
+        const custId = document.getElementById('payDebtCustId').value;
+        const amt = Math.round(Number(document.getElementById('payDebtAmountInput').value) || 0);
+        const note = document.getElementById('payDebtNoteInput').value.trim();
+        closeModal('debtPayModal');
+        openVietQr(amt, { custId, amount: amt, note: note || 'Chuyển khoản VietQR' });
+      });
+      document.getElementById('debtPayForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const custId = document.getElementById('payDebtCustId').value;
+        const amt = Math.round(Number(document.getElementById('payDebtAmountInput').value) || 0);
+        const note = document.getElementById('payDebtNoteInput').value.trim();
+        closeModal('debtPayModal');
+        recordDebtPayment(custId, amt, note || 'Trả nợ tiền mặt');
+      });
+
+      document.getElementById('confirmOkBtn').addEventListener('click', () => {
+        const cb = confirmCallback; confirmCallback = null; closeModal('confirmModal');
+        if (typeof cb === 'function') cb();
+      });
+
+      // ---------- BOOTSTRAP ----------
+      (async function init() {
+        initSupabase();
+
+        // Mobile wireless gun mode skips login
+        try {
+          const pairParam = new URLSearchParams(window.location.search).get('pair');
+          if (pairParam) { enterMobileScannerMode(pairParam); return; }
+        } catch (e) {}
+
+        // Restore Supabase Cloud session or local session
+        if (usingCloud && supabaseClient) {
+          try {
+            const { data } = await supabaseClient.auth.getSession();
+            if (data && data.session && data.session.user) {
+              const u = data.session.user;
+              const name = (u.user_metadata && u.user_metadata.shop_name) || 'Tạp Hóa Của Tôi';
+              await enterApp({ id: u.id, email: u.email, shopName: name });
+              return;
+            }
+          } catch (e) {}
+        } else {
+          const savedSession = safeRead(META_KEYS.activeSession, null);
+          if (savedSession && savedSession.id) {
+            await enterApp(savedSession);
+            return;
+          }
+        }
+
+        if (window.lucide) window.lucide.createIcons();
+      })();
+    })();
+  </script>
+</body>
+</html>
